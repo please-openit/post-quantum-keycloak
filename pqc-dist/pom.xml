@@ -26,6 +26,10 @@
             <groupId>${project.groupId}</groupId>
             <artifactId>pqc-jws</artifactId>
         </dependency>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>pqc-clientpolicy</artifactId>
+        </dependency>
     </dependencies>
 
     <build>

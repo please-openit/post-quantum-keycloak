@@ -1,0 +1,57 @@
+{
+  "profiles": {
+    "profiles": [
+      {
+        "name": "post-quantum",
+        "description": "Signatures post-quantiques obligatoires (défaut : composite ML-DSA-87 + ECDSA P-384)",
+        "executors": [
+          {
+            "executor": "pqc-signature-algorithm",
+            "configuration": {
+              "allowed-families": ["ML-DSA", "SLH-DSA", "COMPOSITE"],
+              "default-algorithm": "ML-DSA-87-ES384",
+              "auto-configure": true,
+              "enforce-on-requests": true,
+              "allow-symmetric": true
+            }
+          }
+        ]
+      },
+      {
+        "name": "post-quantum-hybrid-only",
+        "description": "Composites uniquement (ML-DSA + ECDSA/EdDSA), aucun ML-DSA ou SLH-DSA seul",
+        "executors": [
+          {
+            "executor": "pqc-signature-algorithm",
+            "configuration": {
+              "allowed-families": ["COMPOSITE"],
+              "default-algorithm": "ML-DSA-87-ES384"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "policies": {
+    "policies": [
+      {
+        "name": "post-quantum-migrated-clients",
+        "description": "Clients portant le rôle client pqc-migrated",
+        "enabled": true,
+        "conditions": [
+          { "condition": "client-roles", "configuration": { "roles": ["pqc-migrated"] } }
+        ],
+        "profiles": ["post-quantum"]
+      },
+      {
+        "name": "post-quantum-all-clients",
+        "description": "Étape 4 : tous les clients (désactivée tant que la migration n'est pas terminée)",
+        "enabled": false,
+        "conditions": [
+          { "condition": "any-client", "configuration": {} }
+        ],
+        "profiles": ["post-quantum"]
+      }
+    ]
+  }
+}
