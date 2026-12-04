@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Applies the patch series on Keycloak 26.8.2, runs the tests of the patched modules and produces the
-# replacement jars copied over the official distribution (pqc-dist/build-image.sh).
+# replacement jars copied over the official distribution (pqc-dist/build-image.sh). The same jars are installed
+# in the local Maven repository as it.pleaseopen.keycloak.pqc.patched:keycloak-*:26.8.2-pqc for the pqc-* modules.
 #
 # Environment:
 #   KEYCLOAK_BUILD_DIR  checkout used for the build (default: .build/keycloak-build, cloned if absent)
@@ -51,3 +52,13 @@ fi
 
 ( cd "$overlay" && shasum -a 256 *.jar > SHA256SUMS )
 echo "Overlay jars written to $overlay"
+
+# The pqc-* modules compile against the patched API. The patched jars are installed in the local Maven
+# repository under their own coordinates (never over org.keycloak:*:26.8.2), with a dependency-less pom:
+# modules declare them before the upstream artifacts so that the patched classes come first on the classpath.
+for jar in core crypto-default saml-core services; do
+  mvn -B -q install:install-file -Dfile="$overlay/org.keycloak.keycloak-$jar-$tag.jar" \
+    -DgroupId=it.pleaseopen.keycloak.pqc.patched -DartifactId="keycloak-$jar" -Dversion="$tag-pqc" \
+    -Dpackaging=jar -DgeneratePom=true
+done
+echo "Patched jars installed as it.pleaseopen.keycloak.pqc.patched:keycloak-*:$tag-pqc"

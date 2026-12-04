@@ -12,6 +12,22 @@
     <packaging>pom</packaging>
     <name>Keycloak PQC distribution (providers directory)</name>
 
+    <!-- Provider jars deployed in /opt/keycloak/providers (copied by the dependency plugin below). -->
+    <dependencies>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>pqc-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>pqc-keys</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>pqc-jws</artifactId>
+        </dependency>
+    </dependencies>
+
     <build>
         <plugins>
             <!-- Copies every provider jar listed as a dependency into target/providers, the folder copied into the image. -->

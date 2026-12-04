@@ -33,10 +33,21 @@ make down
 | `docs/state-of-the-art/` | État de l'art PQC pour Java/Keycloak |
 | `docs/architecture/` | Décisions d'architecture (ADR) |
 | `keycloak-patches/` | Patchs core Keycloak 26.8.2 et construction des jars de remplacement |
-| `pqc-*` | Modules SPI |
+| `pqc-common/` | Registre des algorithmes PQ, encodages (AKP, graines), sélection JDK → BouncyCastle |
+| `pqc-keys/` | Providers de clés de realm (`ml-dsa-generated`, `ml-dsa-imported`) |
+| `pqc-jws/` | Providers de signature JWS et vérifieurs de signatures client |
+| `docs/guides/` | Guides d'exploitation ([ML-DSA](docs/guides/signatures-ml-dsa.md)) |
 | `pqc-dist/` | Assemblage des providers et image Docker |
 | `deploy/` | docker compose, Envoy, Envoy Gateway |
 | `e2e/` | Tests de bout en bout (Puppeteer, vérification indépendante des tokens en JavaScript) |
+
+## Algorithmes disponibles
+
+| Surface | Algorithmes | Référence |
+|---|---|---|
+| Signature des tokens (JWS), `private_key_jwt`, request objects | `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | RFC 9964, [ADR 0007](docs/architecture/0007-ml-dsa-jose.md) |
+
+Le développement de `pqc-*` suppose les jars patchés installés localement : lancer `make patches` une fois avant `make build`.
 
 ## Image
 

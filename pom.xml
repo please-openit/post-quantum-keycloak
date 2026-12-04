@@ -17,6 +17,9 @@
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <keycloak.version>26.8.2</keycloak.version>
+        <!-- Patched core jars (keycloak-patches/build.sh), installed under their own coordinates. Modules list them
+             before the upstream artifacts so that the patched classes come first on the compile/test classpath. -->
+        <keycloak.patched.version>26.8.2-pqc</keycloak.patched.version>
         <!-- Version shipped inside the official Keycloak 26.8.2 distribution: never bundled, always provided. -->
         <bouncycastle.version>1.86</bouncycastle.version>
         <junit.version>5.11.4</junit.version>
@@ -24,6 +27,9 @@
     </properties>
 
     <modules>
+        <module>pqc-common</module>
+        <module>pqc-keys</module>
+        <module>pqc-jws</module>
         <module>pqc-dist</module>
     </modules>
 
@@ -35,6 +41,87 @@
                 <version>${keycloak.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>it.pleaseopen.keycloak.pqc.patched</groupId>
+                <artifactId>keycloak-core</artifactId>
+                <version>${keycloak.patched.version}</version>
+                <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>it.pleaseopen.keycloak.pqc.patched</groupId>
+                <artifactId>keycloak-crypto-default</artifactId>
+                <version>${keycloak.patched.version}</version>
+                <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>it.pleaseopen.keycloak.pqc.patched</groupId>
+                <artifactId>keycloak-saml-core</artifactId>
+                <version>${keycloak.patched.version}</version>
+                <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>it.pleaseopen.keycloak.pqc.patched</groupId>
+                <artifactId>keycloak-services</artifactId>
+                <version>${keycloak.patched.version}</version>
+                <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.keycloak</groupId>
+                <artifactId>keycloak-core</artifactId>
+                <version>${keycloak.version}</version>
+                <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.keycloak</groupId>
+                <artifactId>keycloak-common</artifactId>
+                <version>${keycloak.version}</version>
+                <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.keycloak</groupId>
+                <artifactId>keycloak-server-spi</artifactId>
+                <version>${keycloak.version}</version>
+                <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.keycloak</groupId>
+                <artifactId>keycloak-server-spi-private</artifactId>
+                <version>${keycloak.version}</version>
+                <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.keycloak</groupId>
+                <artifactId>keycloak-services</artifactId>
+                <version>${keycloak.version}</version>
+                <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.keycloak</groupId>
+                <artifactId>keycloak-saml-core</artifactId>
+                <version>${keycloak.version}</version>
+                <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.keycloak</groupId>
+                <artifactId>keycloak-crypto-default</artifactId>
+                <version>${keycloak.version}</version>
+                <scope>provided</scope>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>pqc-common</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>pqc-keys</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>pqc-jws</artifactId>
+                <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.bouncycastle</groupId>

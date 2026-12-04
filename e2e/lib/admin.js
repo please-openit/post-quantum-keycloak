@@ -5,11 +5,17 @@ let cachedToken;
 
 async function adminToken() {
   if (cachedToken && cachedToken.exp > Date.now() + 5000) return cachedToken.value;
-  const res = await fetch(`${KEYCLOAK_URL}/realms/master/protocol/openid-connect/token`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'password', client_id: 'admin-cli', username: ADMIN_USER, password: ADMIN_PASSWORD }),
-  });
+  let res;
+  // Right after the health check turns green, Keycloak may still answer 503 "Bootstrap in progress".
+  for (let attempt = 0; attempt < 60; attempt++) {
+    res = await fetch(`${KEYCLOAK_URL}/realms/master/protocol/openid-connect/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'password', client_id: 'admin-cli', username: ADMIN_USER, password: ADMIN_PASSWORD }),
+    });
+    if (res.status !== 503) break;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
   if (!res.ok) throw new Error(`admin login failed: ${res.status} ${await res.text()}`);
   const json = await res.json();
   cachedToken = { value: json.access_token, exp: Date.now() + json.expires_in * 1000 };
@@ -40,6 +46,11 @@ export async function createRealm(realm, { client = {}, realmAttrs = {} } = {}) 
     directAccessGrantsEnabled: true,
     redirectUris: ['http://localhost:3999/*'],
     attributes: {},
+    // Keycloak 26.8 only introspects tokens whose audience contains the caller.
+    protocolMappers: [{
+      name: 'rp-audience', protocol: 'openid-connect', protocolMapper: 'oidc-audience-mapper',
+      config: { 'included.client.audience': 'rp', 'access.token.claim': 'true', 'introspection.token.claim': 'true' },
+    }],
     ...client,
   };
   await api('POST', `/realms/${realm}/clients`, clientRep);

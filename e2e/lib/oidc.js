@@ -10,17 +10,21 @@ export async function launchBrowser() {
   return puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
 }
 
-function waitForCallback() {
-  return new Promise((resolve, reject) => {
-    const server = http.createServer((req, res) => {
-      const url = new URL(req.url, REDIRECT_URI);
+/** Listens for the redirect; always closed by the caller, rejects after `timeoutMs`. */
+function waitForCallback(timeoutMs = 30000) {
+  let server;
+  let timer;
+  const promise = new Promise((resolve, reject) => {
+    server = http.createServer((req, res) => {
       res.end('ok');
-      server.close();
-      resolve(url);
+      resolve(new URL(req.url, REDIRECT_URI));
     });
     server.on('error', reject);
     server.listen(3999);
+    timer = setTimeout(() => reject(new Error(`no redirect to ${REDIRECT_URI} within ${timeoutMs} ms`)), timeoutMs);
   });
+  const close = () => { clearTimeout(timer); server.close(); server.closeAllConnections?.(); };
+  return { promise, close };
 }
 
 /** Runs the login in the browser and returns the callback URL parameters. */
@@ -39,14 +43,18 @@ export async function browserLogin(browser, realm, { clientId = 'rp', scope = 'o
   const page = await browser.newPage();
   try {
     await page.goto(authUrl.href);
-    await page.waitForSelector('#username');
+    await page.waitForSelector('#username', { timeout: 15000 });
     await page.type('#username', user.username);
     await page.type('#password', user.password);
-    await Promise.all([callback, page.click('#kc-login')]);
-    const url = await callback;
+    await page.click('#kc-login');
+    const url = await callback.promise.catch(async (e) => {
+      const text = await page.evaluate(() => document.body?.innerText ?? '').catch(() => '');
+      throw new Error(`${e.message}; login page says: ${text.slice(0, 300)}`);
+    });
     if (url.searchParams.get('state') !== state) throw new Error('state mismatch');
     return { code: url.searchParams.get('code'), params: url.searchParams, verifier, nonce };
   } finally {
+    callback.close();
     await page.close();
   }
 }
