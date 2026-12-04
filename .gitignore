@@ -1,0 +1,9 @@
+.build/
+target/
+node_modules/
+*.iml
+.idea/
+.vscode/
+.DS_Store
+e2e/.cache/
+e2e/reports/

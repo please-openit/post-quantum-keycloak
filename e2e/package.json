@@ -1,0 +1,18 @@
+{
+  "name": "keycloak-pqc-e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end tests of the Keycloak PQC extensions: Puppeteer drives the browser, tokens are verified with independent JavaScript implementations.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-reporter=spec \"tests/**/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1",
+    "puppeteer": "24.43.1"
+  }
+}
