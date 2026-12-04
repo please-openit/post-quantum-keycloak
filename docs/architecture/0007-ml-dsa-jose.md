@@ -36,8 +36,8 @@ refusé en 24, accepté en 25.
 
    Aucune spécification ne tranche ce point au 2026-12-05. Un RP doit le connaître, et le choix sera aligné si
    l'OpenID Foundation publie une règle.
-6. **Certificat.** Chaque clé porte un certificat auto-signé ML-DSA (patch core 0005), publié dans `x5c`. Il sert aussi
-   à SAML (commit SAML).
+6. **Certificat.** Chaque clé porte un certificat auto-signé ML-DSA publié dans `x5c`, qui sert aussi à SAML. Il est
+   produit par `pqc-keys` avec BouncyCastle PKIX (ADR 0009 §5).
 
 ## Conséquences
 

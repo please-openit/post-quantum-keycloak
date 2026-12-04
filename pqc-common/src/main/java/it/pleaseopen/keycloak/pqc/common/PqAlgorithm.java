@@ -23,11 +23,22 @@ public enum PqAlgorithm {
     // Category 5 parameter sets: same construction, identifiers not registered by the draft (experimental).
     SLH_DSA_SHA2_256S("SLH-DSA-SHA2-256s", Family.SLH_DSA, "SLH-DSA-SHA2-256S", "2.16.840.1.101.3.4.3.24", 64, 29792, 128, "SHA-512", false),
     SLH_DSA_SHAKE_256S("SLH-DSA-SHAKE-256s", Family.SLH_DSA, "SLH-DSA-SHAKE-256S", "2.16.840.1.101.3.4.3.30", 64, 29792, 128, "SHA-512", false),
-    SLH_DSA_SHAKE_256F("SLH-DSA-SHAKE-256f", Family.SLH_DSA, "SLH-DSA-SHAKE-256F", "2.16.840.1.101.3.4.3.31", 64, 49856, 128, "SHA-512", false);
+    SLH_DSA_SHAKE_256F("SLH-DSA-SHAKE-256f", Family.SLH_DSA, "SLH-DSA-SHAKE-256F", "2.16.840.1.101.3.4.3.31", 64, 49856, 128, "SHA-512", false),
+
+    // draft-ietf-jose-pq-composite-sigs-07 (construction of RFC 10073, OIDs id-MLDSA*-*): "pub" = ML-DSA pk || trad pk
+    // (uncompressed EC point or Ed25519 key), "priv" = ML-DSA seed || trad sk (RFC 5915 ECPrivateKey or Ed25519 seed).
+    // signatureLength is the maximum: ECDSA signatures are DER-encoded.
+    ML_DSA_44_ES256("ML-DSA-44-ES256", Family.COMPOSITE, "MLDSA44-ECDSA-P256-SHA256", "1.3.6.1.5.5.7.6.40", 1312 + 65, 2420 + 72, 32 + 51, "SHA-256", true),
+    ML_DSA_65_ES256("ML-DSA-65-ES256", Family.COMPOSITE, "MLDSA65-ECDSA-P256-SHA512", "1.3.6.1.5.5.7.6.45", 1952 + 65, 3309 + 72, 32 + 51, "SHA-256", true),
+    ML_DSA_65_ES384("ML-DSA-65-ES384", Family.COMPOSITE, "MLDSA65-ECDSA-P384-SHA512", "1.3.6.1.5.5.7.6.46", 1952 + 97, 3309 + 104, 32 + 64, "SHA-384", true),
+    ML_DSA_87_ES384("ML-DSA-87-ES384", Family.COMPOSITE, "MLDSA87-ECDSA-P384-SHA512", "1.3.6.1.5.5.7.6.49", 2592 + 97, 4627 + 104, 32 + 64, "SHA-384", true),
+    ML_DSA_44_ED25519("ML-DSA-44-Ed25519", Family.COMPOSITE, "MLDSA44-Ed25519-SHA512", "1.3.6.1.5.5.7.6.39", 1312 + 32, 2420 + 64, 32 + 32, "SHA-512", true);
 
     public enum Family {
         ML_DSA("ML-DSA"),
-        SLH_DSA("SLH-DSA");
+        SLH_DSA("SLH-DSA"),
+        /** Composite ML-DSA: the key factory is specific to each combination. */
+        COMPOSITE(null);
 
         private final String keyAlgorithm;
 
@@ -35,7 +46,7 @@ public enum PqAlgorithm {
             this.keyAlgorithm = keyAlgorithm;
         }
 
-        /** JCA name of the {@link java.security.KeyFactory} for the family. */
+        /** JCA name of the {@link java.security.KeyFactory} shared by the family, {@code null} for composites. */
         public String keyAlgorithm() {
             return keyAlgorithm;
         }
@@ -88,8 +99,18 @@ public enum PqAlgorithm {
         return publicKeyLength;
     }
 
+    /** Exact signature length, or the maximum for composites (see {@link #fixedSignatureLength()}). */
     public int signatureLength() {
         return signatureLength;
+    }
+
+    public boolean fixedSignatureLength() {
+        return family != Family.COMPOSITE;
+    }
+
+    /** JCA name of the {@link java.security.KeyFactory} for this algorithm's keys. */
+    public String keyFactoryName() {
+        return family.keyAlgorithm() != null ? family.keyAlgorithm() : jcaName;
     }
 
     /** Length in bytes of the private key as carried in JWK "priv" (ML-DSA: seed; SLH-DSA: 4n-byte key). */
@@ -108,7 +129,8 @@ public enum PqAlgorithm {
     /**
      * Digest used for OIDC at_hash / c_hash / s_hash. OIDC Core ties these hashes to the hash of the JWS algorithm,
      * which pure ML-DSA and SLH-DSA do not have. The choice follows the security category: SHA-256 for categories
-     * 1-2, SHA-384 for category 3, SHA-512 for category 5 (see docs/architecture/0007-ml-dsa-jose.md).
+     * 1-2, SHA-384 for category 3, SHA-512 for category 5 (see docs/architecture/0007-ml-dsa-jose.md). Composites
+     * use the hash of their classical component, as ES256 / ES384 / EdDSA tokens do (ADR 0009).
      */
     public String tokenHashAlgorithm() {
         return tokenHashAlgorithm;

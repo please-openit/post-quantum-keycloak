@@ -14,6 +14,7 @@ public final class PqKeyMaterial {
         return switch (alg.family()) {
             case ML_DSA -> MlDsaKeys.generateSeed(random);
             case SLH_DSA -> SlhDsaKeys.generatePrivateKey(alg, random);
+            case COMPOSITE -> CompositeKeys.generatePrivateKey(alg, random);
         };
     }
 
@@ -21,6 +22,7 @@ public final class PqKeyMaterial {
         return switch (alg.family()) {
             case ML_DSA -> MlDsaKeys.fromSeed(alg, priv);
             case SLH_DSA -> SlhDsaKeys.fromPrivate(alg, priv);
+            case COMPOSITE -> CompositeKeys.fromPrivate(alg, priv);
         };
     }
 
@@ -29,6 +31,7 @@ public final class PqKeyMaterial {
         return switch (alg.family()) {
             case ML_DSA -> MlDsaKeys.publicKeyFromSeed(alg, priv);
             case SLH_DSA -> SlhDsaKeys.publicKeyFromPrivate(alg, priv);
+            case COMPOSITE -> CompositeKeys.publicKeyFromPrivate(alg, priv);
         };
     }
 }

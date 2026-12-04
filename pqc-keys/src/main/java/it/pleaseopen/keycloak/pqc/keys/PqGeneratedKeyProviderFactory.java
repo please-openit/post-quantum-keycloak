@@ -89,7 +89,7 @@ public abstract class PqGeneratedKeyProviderFactory implements KeyProviderFactor
             model.put(PRIVATE_KEY, Base64.getEncoder().encodeToString(priv));
             model.put(PRIVATE_KEY_ALGORITHM, alg.jose());
             model.put(PqKeyConfig.ALGORITHM_KEY, alg.jose());
-            model.put(Certificates.CERTIFICATE_KEY, Certificates.selfSigned(kp, realm.getName()));
+            model.put(Certificates.CERTIFICATE_KEY, Certificates.selfSigned(alg, kp, realm.getName()));
         } catch (Exception e) {
             throw new ComponentValidationException("Failed to generate " + alg.jose() + " key", e);
         } finally {
@@ -150,6 +150,16 @@ public abstract class PqGeneratedKeyProviderFactory implements KeyProviderFactor
             super(ID, PqAlgorithm.Family.SLH_DSA, PqAlgorithm.SLH_DSA_SHAKE_128S,
                     "Generates an SLH-DSA (FIPS 205) signing key: hash-based, independent of lattice assumptions",
                     "SLH-DSA parameter set. *-128s: draft-ietf-cose-sphincs-plus. *-256s/f: category 5, experimental identifiers.");
+        }
+    }
+
+    public static class Composite extends PqGeneratedKeyProviderFactory {
+        public static final String ID = "composite-generated";
+
+        public Composite() {
+            super(ID, PqAlgorithm.Family.COMPOSITE, PqAlgorithm.ML_DSA_87_ES384,
+                    "Generates a composite ML-DSA + ECDSA/EdDSA signing key (draft-ietf-jose-pq-composite-sigs)",
+                    "Composite algorithm. ML-DSA-87-ES384 is the project default (category 5 + P-384).");
         }
     }
 }

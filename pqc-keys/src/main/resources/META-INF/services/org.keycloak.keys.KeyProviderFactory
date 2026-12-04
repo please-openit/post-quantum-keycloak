@@ -2,3 +2,5 @@ it.pleaseopen.keycloak.pqc.keys.PqGeneratedKeyProviderFactory$MlDsa
 it.pleaseopen.keycloak.pqc.keys.PqImportedKeyProviderFactory$MlDsa
 it.pleaseopen.keycloak.pqc.keys.PqGeneratedKeyProviderFactory$SlhDsa
 it.pleaseopen.keycloak.pqc.keys.PqImportedKeyProviderFactory$SlhDsa
+it.pleaseopen.keycloak.pqc.keys.PqGeneratedKeyProviderFactory$Composite
+it.pleaseopen.keycloak.pqc.keys.PqImportedKeyProviderFactory$Composite

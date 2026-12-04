@@ -24,7 +24,8 @@ public final class PqSignatures {
      */
     public static boolean verify(PqAlgorithm alg, PublicKey key, byte[] data, byte[] signature) throws GeneralSecurityException {
         PqKeys.requireAlgorithm(key, alg);
-        if (signature == null || signature.length != alg.signatureLength()) {
+        if (signature == null || signature.length == 0
+                || (alg.fixedSignatureLength() ? signature.length != alg.signatureLength() : signature.length > alg.signatureLength())) {
             return false;
         }
         Signature s = JcaProviders.signature(alg.jcaName());

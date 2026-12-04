@@ -71,8 +71,11 @@ public abstract class PqImportedKeyProviderFactory implements KeyProviderFactory
                 .checkBoolean(Attributes.ACTIVE_PROPERTY, false)
                 .checkSingle(privateJwkProperty, true);
         KeyPair kp;
+        PqAlgorithm alg;
         try {
-            kp = parse(model.get(PRIVATE_JWK_KEY)).keyPair();
+            AkpJwk jwk = parse(model.get(PRIVATE_JWK_KEY));
+            alg = jwk.algorithm();
+            kp = jwk.keyPair();
         } catch (Exception e) {
             throw new ComponentValidationException("Invalid private JWK: " + e.getMessage(), e);
         }
@@ -83,7 +86,7 @@ public abstract class PqImportedKeyProviderFactory implements KeyProviderFactory
             throw new ComponentValidationException("Invalid certificate", e);
         }
         if (cert == null) {
-            model.put(Certificates.CERTIFICATE_KEY, Certificates.selfSigned(kp, realm.getName()));
+            model.put(Certificates.CERTIFICATE_KEY, Certificates.selfSigned(alg, kp, realm.getName()));
         } else {
             Certificates.requireMatchingKey(cert, kp);
         }
@@ -119,6 +122,15 @@ public abstract class PqImportedKeyProviderFactory implements KeyProviderFactory
         public SlhDsa() {
             super(ID, PqAlgorithm.Family.SLH_DSA, "Imports an SLH-DSA signing key from a private AKP JWK",
                     "Private AKP JWK (draft-ietf-cose-sphincs-plus) with an SLH-DSA 'alg' and 'priv' = SK.seed||SK.prf||PK.seed||PK.root");
+        }
+    }
+
+    public static class Composite extends PqImportedKeyProviderFactory {
+        public static final String ID = "composite-imported";
+
+        public Composite() {
+            super(ID, PqAlgorithm.Family.COMPOSITE, "Imports a composite ML-DSA signing key from a private AKP JWK",
+                    "Private AKP JWK (draft-ietf-jose-pq-composite-sigs) with 'priv' = ML-DSA seed || ECPrivateKey (RFC 5915) or Ed25519 seed");
         }
     }
 }

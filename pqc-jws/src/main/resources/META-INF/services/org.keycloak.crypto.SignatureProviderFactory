@@ -6,3 +6,8 @@ it.pleaseopen.keycloak.pqc.jws.PqSignatureProviderFactory$SlhDsaShake128s
 it.pleaseopen.keycloak.pqc.jws.PqSignatureProviderFactory$SlhDsaSha2_256s
 it.pleaseopen.keycloak.pqc.jws.PqSignatureProviderFactory$SlhDsaShake256s
 it.pleaseopen.keycloak.pqc.jws.PqSignatureProviderFactory$SlhDsaShake256f
+it.pleaseopen.keycloak.pqc.jws.PqSignatureProviderFactory$MlDsa44Es256
+it.pleaseopen.keycloak.pqc.jws.PqSignatureProviderFactory$MlDsa65Es256
+it.pleaseopen.keycloak.pqc.jws.PqSignatureProviderFactory$MlDsa65Es384
+it.pleaseopen.keycloak.pqc.jws.PqSignatureProviderFactory$MlDsa87Es384
+it.pleaseopen.keycloak.pqc.jws.PqSignatureProviderFactory$MlDsa44Ed25519

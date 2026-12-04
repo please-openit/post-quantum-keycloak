@@ -168,4 +168,16 @@ class PqKeyProviderTest {
     private static void f(PqGeneratedKeyProviderFactory g, ComponentModel m) {
         g.validateConfiguration(null, REALM, m);
     }
+
+    @Test
+    void compositeGeneratedDefaultsToMlDsa87Es384() throws Exception {
+        PqGeneratedKeyProviderFactory g = new PqGeneratedKeyProviderFactory.Composite();
+        ComponentModel m = model(g.getId());
+        g.validateConfiguration(null, REALM, m);
+        KeyWrapper k = load(g, m);
+        assertEquals("ML-DSA-87-ES384", k.getAlgorithm());
+        assertEquals(KeyType.AKP, k.getType());
+        assertEquals(PqAlgorithm.ML_DSA_87_ES384, PqKeys.algorithmOf((java.security.Key) k.getPublicKey()).orElseThrow());
+        k.getCertificate().verify(k.getCertificate().getPublicKey());
+    }
 }

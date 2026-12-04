@@ -97,4 +97,34 @@ public abstract class PqClientSignatureVerifierProviderFactory implements Client
             super(PqAlgorithm.SLH_DSA_SHAKE_256F);
         }
     }
+
+    public static class MlDsa44Es256 extends PqClientSignatureVerifierProviderFactory {
+        public MlDsa44Es256() {
+            super(PqAlgorithm.ML_DSA_44_ES256);
+        }
+    }
+
+    public static class MlDsa65Es256 extends PqClientSignatureVerifierProviderFactory {
+        public MlDsa65Es256() {
+            super(PqAlgorithm.ML_DSA_65_ES256);
+        }
+    }
+
+    public static class MlDsa65Es384 extends PqClientSignatureVerifierProviderFactory {
+        public MlDsa65Es384() {
+            super(PqAlgorithm.ML_DSA_65_ES384);
+        }
+    }
+
+    public static class MlDsa87Es384 extends PqClientSignatureVerifierProviderFactory {
+        public MlDsa87Es384() {
+            super(PqAlgorithm.ML_DSA_87_ES384);
+        }
+    }
+
+    public static class MlDsa44Ed25519 extends PqClientSignatureVerifierProviderFactory {
+        public MlDsa44Ed25519() {
+            super(PqAlgorithm.ML_DSA_44_ED25519);
+        }
+    }
 }

@@ -11,7 +11,7 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider;
 
 /**
  * JCA provider selection following the project rule: the JDK first, BouncyCastle only for what the JDK lacks.
- * BouncyCastle is looked up among the installed providers (Keycloak registers it) and otherwise instantiated.
+ * BouncyCastle is looked up among the installed providers (Keycloak registers it) and registered otherwise.
  */
 public final class JcaProviders {
 
@@ -26,7 +26,10 @@ public final class JcaProviders {
         if (p == null) {
             p = Security.getProvider(BC);
             if (p == null) {
-                p = new BouncyCastleProvider();
+                // Keycloak registers BouncyCastle at startup; outside Keycloak (tests, tools) register it the same way:
+                // BC's composite generators look their component algorithms up through the installed "BC" provider.
+                Security.addProvider(new BouncyCastleProvider());
+                p = Security.getProvider(BC);
             }
             bouncyCastle = p;
         }
