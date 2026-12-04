@@ -37,7 +37,7 @@ make down
 | `pqc-keys/` | Providers de clés de realm (`ml-dsa-*`, `slh-dsa-*`, `composite-*` : générées ou importées) |
 | `pqc-jws/` | Providers de signature JWS et vérifieurs de signatures client |
 | `pqc-clientpolicy/` | Executor de politique client `pqc-signature-algorithm` (algorithmes PQ obligatoires) |
-| `docs/guides/` | Guides d'exploitation ([ML-DSA](docs/guides/signatures-ml-dsa.md), [SLH-DSA](docs/guides/signatures-slh-dsa.md), [composites](docs/guides/signatures-composite.md), [migration](docs/guides/migration-post-quantique.md)) |
+| `docs/guides/` | Guides d'exploitation ([ML-DSA](docs/guides/signatures-ml-dsa.md), [SLH-DSA](docs/guides/signatures-slh-dsa.md), [composites](docs/guides/signatures-composite.md), [migration](docs/guides/migration-post-quantique.md), [fédération et DPoP](docs/guides/federation-dpop.md)) |
 | `pqc-dist/` | Assemblage des providers et image Docker |
 | `deploy/` | docker compose, Envoy, Envoy Gateway |
 | `e2e/` | Tests de bout en bout (Puppeteer, vérification indépendante des tokens en JavaScript) |
@@ -50,6 +50,7 @@ make down
 | idem — **défaut du projet** | Composites `ML-DSA-87-ES384`, `ML-DSA-65-ES384`, `ML-DSA-65-ES256`, `ML-DSA-44-ES256`, `ML-DSA-44-Ed25519` | draft-ietf-jose-pq-composite-sigs-07, [ADR 0009](docs/architecture/0009-composite-jose.md) |
 | idem | `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s` ; expérimental : `SLH-DSA-SHA2-256s`, `SLH-DSA-SHAKE-256s`, `SLH-DSA-SHAKE-256f` | draft-ietf-cose-sphincs-plus-11, [ADR 0008](docs/architecture/0008-slh-dsa-jose.md) |
 | Politique client | Executor `pqc-signature-algorithm` : familles autorisées, défaut, contrôle à l'exécution | [ADR 0010](docs/architecture/0010-double-cle-et-politique-client.md), [exemple](docs/examples/client-policies-pqc.json) |
+| Brokering OIDC, DPoP | Tous les algorithmes de signature ci-dessus (ID tokens amont, `private_key_jwt` du broker, preuves DPoP) | RFC 9449, [guide](docs/guides/federation-dpop.md) |
 
 Le développement de `pqc-*` suppose les jars patchés installés localement : lancer `make patches` une fois avant `make build`.
 
