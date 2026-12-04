@@ -1,0 +1,15 @@
+{
+ "source": "draft-ietf-cose-sphincs-plus-11 Appendix B.1",
+ "keys": [
+  {
+   "alg": "SLH-DSA-SHA2-128s",
+   "priv": "P1d2M4reQEEt09DkH_hmBUPH5mb12TZkfdp6rs2oXjmDHSYmLJWnKQZRp2I6JmQaXPjlAQXhaDtlSspnzER1ag",
+   "pub": "gx0mJiyVpykGUadiOiZkGlz45QEF4Wg7ZUrKZ8xEdWo"
+  },
+  {
+   "alg": "SLH-DSA-SHAKE-128s",
+   "priv": "Kz9ljgHX1ryVS2nE7Z_KtfIagmK5Oep1CrBYQcgK75DzFnbI9OqaLaMaevKzl1WJDr3mOmUB9fFg94rq3Lckug",
+   "pub": "8xZ2yPTqmi2jGnrys5dViQ695jplAfXxYPeK6ty3JLo"
+  }
+ ]
+}

@@ -11,7 +11,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.keycloak.util.JsonSerialization;
 
 /**
- * Private AKP JWK (RFC 9964 §3): {@code {"kty":"AKP","alg":..,"pub":..,"priv":..}}, used to import keys.
+ * Private AKP JWK (RFC 9964 §3, draft-ietf-cose-sphincs-plus §4): {@code {"kty":"AKP","alg":..,"pub":..,"priv":..}}, used to import keys.
  * The public key is always recomputed from "priv" and compared with "pub".
  */
 public final class AkpJwk {
@@ -20,23 +20,24 @@ public final class AkpJwk {
     private static final Base64.Encoder B64U_ENC = Base64.getUrlEncoder().withoutPadding();
 
     private final PqAlgorithm algorithm;
-    private final byte[] seed;
+    private final byte[] priv;
 
-    private AkpJwk(PqAlgorithm algorithm, byte[] seed) {
+    private AkpJwk(PqAlgorithm algorithm, byte[] priv) {
         this.algorithm = algorithm;
-        this.seed = seed;
+        this.priv = priv;
     }
 
     public PqAlgorithm algorithm() {
         return algorithm;
     }
 
-    public byte[] seed() {
-        return seed.clone();
+    /** Raw "priv" value (ML-DSA: 32-byte seed; SLH-DSA: 4n-byte private key). */
+    public byte[] priv() {
+        return priv.clone();
     }
 
     public KeyPair keyPair() throws GeneralSecurityException {
-        return MlDsaKeys.fromSeed(algorithm, seed);
+        return PqKeyMaterial.keyPair(algorithm, priv);
     }
 
     public static AkpJwk parse(String json) throws GeneralSecurityException {
@@ -59,23 +60,24 @@ public final class AkpJwk {
         if (priv == null) {
             throw new GeneralSecurityException("Private AKP JWK requires 'priv'");
         }
-        byte[] seed = decode("priv", priv);
-        if (seed.length != algorithm.privateSeedLength()) {
-            throw new GeneralSecurityException("'priv' must be " + algorithm.privateSeedLength() + " bytes for " + alg);
+        byte[] raw = decode("priv", priv);
+        if (raw.length != algorithm.privateKeyLength()) {
+            throw new GeneralSecurityException("'priv' must be " + algorithm.privateKeyLength() + " bytes for " + alg);
         }
-        byte[] derivedPub = MlDsaKeys.publicKeyFromSeed(algorithm, seed);
+        byte[] derivedPub = PqKeyMaterial.publicKey(algorithm, raw);
         String pub = text(jwk, "pub");
         if (pub != null && !MessageDigest.isEqual(derivedPub, decode("pub", pub))) {
             throw new GeneralSecurityException("'pub' does not match the public key derived from 'priv'");
         }
-        return new AkpJwk(algorithm, seed);
+        return new AkpJwk(algorithm, raw);
     }
 
-    public static AkpJwk of(PqAlgorithm algorithm, byte[] seed) throws GeneralSecurityException {
-        if (seed.length != algorithm.privateSeedLength()) {
-            throw new GeneralSecurityException("Seed must be " + algorithm.privateSeedLength() + " bytes for " + algorithm.jose());
+    public static AkpJwk of(PqAlgorithm algorithm, byte[] priv) throws GeneralSecurityException {
+        if (priv.length != algorithm.privateKeyLength()) {
+            throw new GeneralSecurityException("'priv' must be " + algorithm.privateKeyLength() + " bytes for " + algorithm.jose());
         }
-        return new AkpJwk(algorithm, seed.clone());
+        PqKeyMaterial.publicKey(algorithm, priv);
+        return new AkpJwk(algorithm, priv.clone());
     }
 
     /** Private JWK serialisation (only used for key export by administrators and in tests). */
@@ -83,8 +85,8 @@ public final class AkpJwk {
         Map<String, String> m = new LinkedHashMap<>();
         m.put("kty", "AKP");
         m.put("alg", algorithm.jose());
-        m.put("pub", B64U_ENC.encodeToString(MlDsaKeys.publicKeyFromSeed(algorithm, seed)));
-        m.put("priv", B64U_ENC.encodeToString(seed));
+        m.put("pub", B64U_ENC.encodeToString(PqKeyMaterial.publicKey(algorithm, priv)));
+        m.put("priv", B64U_ENC.encodeToString(priv));
         try {
             return JsonSerialization.writeValueAsString(m);
         } catch (Exception e) {

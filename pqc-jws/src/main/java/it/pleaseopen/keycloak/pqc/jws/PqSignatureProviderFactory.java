@@ -51,4 +51,34 @@ public abstract class PqSignatureProviderFactory implements SignatureProviderFac
             super(PqAlgorithm.ML_DSA_87);
         }
     }
+
+    public static class SlhDsaSha2_128s extends PqSignatureProviderFactory {
+        public SlhDsaSha2_128s() {
+            super(PqAlgorithm.SLH_DSA_SHA2_128S);
+        }
+    }
+
+    public static class SlhDsaShake128s extends PqSignatureProviderFactory {
+        public SlhDsaShake128s() {
+            super(PqAlgorithm.SLH_DSA_SHAKE_128S);
+        }
+    }
+
+    public static class SlhDsaSha2_256s extends PqSignatureProviderFactory {
+        public SlhDsaSha2_256s() {
+            super(PqAlgorithm.SLH_DSA_SHA2_256S);
+        }
+    }
+
+    public static class SlhDsaShake256s extends PqSignatureProviderFactory {
+        public SlhDsaShake256s() {
+            super(PqAlgorithm.SLH_DSA_SHAKE_256S);
+        }
+    }
+
+    public static class SlhDsaShake256f extends PqSignatureProviderFactory {
+        public SlhDsaShake256f() {
+            super(PqAlgorithm.SLH_DSA_SHAKE_256F);
+        }
+    }
 }

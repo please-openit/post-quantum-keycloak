@@ -40,7 +40,7 @@ class PqJwsTest {
     }
 
     @ParameterizedTest
-    @EnumSource(PqAlgorithm.class)
+    @EnumSource(value = PqAlgorithm.class, names = { "ML_DSA_44", "ML_DSA_65", "ML_DSA_87" })
     void tokenSignedAndVerifiedThroughKeycloakApis(PqAlgorithm alg) throws Exception {
         KeyWrapper k = key(alg, 1);
         AccessToken token = new AccessToken();

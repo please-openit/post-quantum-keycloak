@@ -57,11 +57,11 @@ public final class PqKeys {
         if (raw.length != alg.publicKeyLength()) {
             throw new GeneralSecurityException("Invalid " + alg.jose() + " public key length " + raw.length);
         }
-        return JcaProviders.keyFactory(alg.jcaName())
+        return JcaProviders.keyFactory(alg.family().keyAlgorithm())
                 .generatePublic(new java.security.spec.X509EncodedKeySpec(Der.subjectPublicKeyInfo(alg.oid(), raw)));
     }
 
     static PrivateKey privateKeyFromPkcs8(PqAlgorithm alg, byte[] pkcs8) throws GeneralSecurityException {
-        return JcaProviders.keyFactory(alg.jcaName()).generatePrivate(new java.security.spec.PKCS8EncodedKeySpec(pkcs8));
+        return JcaProviders.keyFactory(alg.family().keyAlgorithm()).generatePrivate(new java.security.spec.PKCS8EncodedKeySpec(pkcs8));
     }
 }

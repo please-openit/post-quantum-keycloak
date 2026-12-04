@@ -66,6 +66,7 @@ public final class MlDsaKeys {
             case ML_DSA_44 -> MLDSAParameters.ml_dsa_44;
             case ML_DSA_65 -> MLDSAParameters.ml_dsa_65;
             case ML_DSA_87 -> MLDSAParameters.ml_dsa_87;
+            default -> throw new IllegalArgumentException(alg.jose());
         };
     }
 

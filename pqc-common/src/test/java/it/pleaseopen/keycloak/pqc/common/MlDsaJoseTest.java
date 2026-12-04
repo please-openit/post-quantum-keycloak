@@ -35,13 +35,13 @@ class MlDsaJoseTest {
     }
 
     @ParameterizedTest
-    @EnumSource(PqAlgorithm.class)
+    @EnumSource(value = PqAlgorithm.class, names = { "ML_DSA_44", "ML_DSA_65", "ML_DSA_87" })
     void akpJwkRoundTrip(PqAlgorithm alg) throws Exception {
         byte[] seed = MlDsaKeys.generateSeed(new SecureRandom());
         AkpJwk jwk = AkpJwk.of(alg, seed);
         AkpJwk parsed = AkpJwk.parse(jwk.toJson());
         assertEquals(alg, parsed.algorithm());
-        assertArrayEquals(seed, parsed.seed());
+        assertArrayEquals(seed, parsed.priv());
         KeyPair kp = parsed.keyPair();
         assertEquals(alg.publicKeyLength(), PqKeys.rawPublicKey(kp.getPublic()).length);
         byte[] sig = PqSignatures.sign(alg, kp.getPrivate(), new byte[] { 1, 2, 3 });
@@ -75,7 +75,7 @@ class MlDsaJoseTest {
     }
 
     @ParameterizedTest
-    @EnumSource(PqAlgorithm.class)
+    @EnumSource(value = PqAlgorithm.class, names = { "ML_DSA_44", "ML_DSA_65", "ML_DSA_87" })
     void tamperedOrTruncatedSignaturesAreRejected(PqAlgorithm alg) throws Exception {
         KeyPair kp = MlDsaKeys.fromSeed(alg, filled(32, 3));
         byte[] data = "payload".getBytes();
