@@ -106,6 +106,10 @@ Keycloak 26.8 supporte JDK 17, 21 et 25 ; l'image officielle reste sur JDK 21.
 | WebAuthn | — | COSE -48/-49/-50 ; aucun authentificateur certifié FIDO ne supporte ML-DSA au 2026-12. |
 | OAuth / OpenID Foundation | — | Aucun profil PQC (FAPI, OIDC) publié. |
 
+**Composites et BouncyCastle.** Les cinq vecteurs JOSE de draft-ietf-jose-pq-composite-sigs-07 (annexe A.1) sont
+vérifiés par les algorithmes composites de BouncyCastle 1.86 (`MLDSA87-ECDSA-P384-SHA512`…). Les composites relèvent donc
+du niveau 2 et non d'une colle maison : seul l'encodage JOSE est à écrire ([ADR 0006](../architecture/0006-composite-bouncycastle.md)).
+
 ### 3.4 Niveau 4 — publications
 
 Non utilisé. FrodoKEM (soumission NIST round 3, standardisation ISO en cours, recommandé par BSI/ANSSI) n'a pas
@@ -184,12 +188,14 @@ Constaté dans le code de Keycloak 26.8.2 :
 
 | Limite | Effet | Traitement |
 |---|---|---|
-| `JWSHeader.alg` est désérialisé dans l'enum `org.keycloak.jose.jws.Algorithm` | Keycloak ne peut relire aucun token dont l'`alg` n'est pas dans l'enum (userinfo, introspection, refresh, logout, DPoP…) | Patch core 1 |
-| `JWKSServerUtils.toJwk`, `JWKSUtils` (thumbprint), `JavaAlgorithm`, `KeyWrapper` ignorent AKP | Clés absentes du JWKS, `kid` et `jkt` incalculables | Patch core 2 |
-| `JWERegistry` ne connaît que la map statique du `CryptoProvider` ; `JWEHeader` sans `ek` | Impossible d'ajouter un `alg` JWE | Patch core 3 |
-| `saml-core SignatureAlgorithm` est une enum ; JSR-105 refuse les URIs inconnues | Impossible d'ajouter une méthode de signature XML | Patch core 4 |
-| webauthn4j 0.30.3, mapping COSE codé en dur | Pas d'ML-DSA en WebAuthn | Patch core 5 |
-| `CertificateUtilsProvider` ne sait signer qu'en RSA/EC/EdDSA | Pas de certificat auto-signé ML-DSA | Patch core 6 |
+| `JWSHeader.alg` est désérialisé dans l'enum `org.keycloak.jose.jws.Algorithm` | Keycloak ne peut relire aucun token dont l'`alg` n'est pas dans l'enum (userinfo, introspection, refresh, logout, DPoP…) | Patch core 0001 |
+| `JWKSServerUtils.toJwk`, `JWKSUtils` (thumbprint), `JavaAlgorithm`, `KeyWrapper` ignorent AKP | Clés absentes du JWKS, `kid` et `jkt` incalculables | Patch core 0002 |
+| `JWERegistry` ne connaît que la map statique du `CryptoProvider` ; `JWEHeader` sans `ek` | Impossible d'ajouter un `alg` JWE | Patch core 0003 |
+| `saml-core SignatureAlgorithm` est une enum ; JSR-105 refuse les URIs inconnues | Impossible d'ajouter une méthode de signature XML | Patch core 0004 (API native Santuario, ADR 0004) |
+| `CertificateUtilsProvider` ne sait signer qu'en RSA/EC/EdDSA | Pas de certificat auto-signé ML-DSA | Patch core 0005 |
+| webauthn4j 0.30.3, mapping COSE codé en dur ; webauthn4j ≥ 0.31 exige Jackson 3, absent de 26.8.2 | Pas d'ML-DSA dans la politique WebAuthn native | **Pas de patch** : SPI WebAuthn PQ autonome (ADR 0003) |
+
+Détail et construction : [`keycloak-patches/README.md`](../../keycloak-patches/README.md), [ADR 0002](../architecture/0002-patchs-core-minimaux.md).
 
 Côté upstream : la PR ML-DSA keycloak/keycloak#54018 a été fermée sans merge le 2026-11-12 ; l'epic #43690 vise Keycloak 27.
 Les patchs sont écrits pour être proposés en PR séparées.

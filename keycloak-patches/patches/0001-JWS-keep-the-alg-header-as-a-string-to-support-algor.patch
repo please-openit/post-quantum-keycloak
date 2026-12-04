@@ -1,0 +1,543 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Loic-des-Rochettes
+ <128592888+Loic-des-Rochettes@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:47:33 +0100
+Subject: [PATCH] JWS: keep the alg header as a string to support algorithms
+ outside the legacy enum
+
+JWSHeader stored alg in the org.keycloak.jose.jws.Algorithm enum, so any token signed with an
+algorithm provided through the SignatureProvider SPI (ML-DSA, RFC 9964) failed to parse and could
+not be read back by userinfo, introspection, logout or DPoP. The raw value is now kept; the enum
+getter returns null for unknown names and call sites use getRawAlgorithm().
+---
+ .../main/java/org/keycloak/TokenVerifier.java |   4 +-
+ .../java/org/keycloak/jose/jws/Algorithm.java |  17 +++
+ .../java/org/keycloak/jose/jws/JWSHeader.java |  27 ++++-
+ .../jose/jws/JWSHeaderRawAlgorithmTest.java   | 105 ++++++++++++++++++
+ .../client/AbstractBaseJWTValidator.java      |   4 +-
+ .../AttestationBasedClientAuthenticator.java  |   9 +-
+ .../jose/jws/DefaultTokenManager.java         |   6 +-
+ .../organization/utils/Organizations.java     |   2 +-
+ .../keybinding/AttestationValidatorUtil.java  |   8 +-
+ .../keybinding/JwtProofValidator.java         |   6 +-
+ .../AccessTokenIntrospectionProvider.java     |   2 +-
+ .../oidc/endpoints/UserInfoEndpoint.java      |   5 +-
+ ...eSigningAlgorithmForSignedJwtExecutor.java |   2 +-
+ .../ClientRegistrationTokenUtils.java         |   2 +-
+ .../managers/AuthenticationManager.java       |   4 +-
+ .../resources/LoginActionsService.java        |   2 +-
+ .../org/keycloak/services/util/DPoPUtil.java  |   8 +-
+ 17 files changed, 174 insertions(+), 39 deletions(-)
+ create mode 100644 core/src/test/java/org/keycloak/jose/jws/JWSHeaderRawAlgorithmTest.java
+
+diff --git a/core/src/main/java/org/keycloak/TokenVerifier.java b/core/src/main/java/org/keycloak/TokenVerifier.java
+index a9cb4b79..d8e1ca8e 100755
+--- a/core/src/main/java/org/keycloak/TokenVerifier.java
++++ b/core/src/main/java/org/keycloak/TokenVerifier.java
+@@ -440,7 +440,9 @@ public class TokenVerifier<T extends JsonWebToken> {
+                 throw new VerificationException(e);
+             }
+         } else {
+-            AlgorithmType algorithmType = getHeader().getAlgorithm().getType();
++            // Algorithms outside the legacy enum (e.g. ML-DSA) can only be verified through a SignatureVerifierContext.
++            org.keycloak.jose.jws.Algorithm algorithm = getHeader().getAlgorithm();
++            AlgorithmType algorithmType = algorithm == null ? null : algorithm.getType();
+             if (null == algorithmType) {
+                 throw new VerificationException("Unknown or unsupported token algorithm");
+             }
+diff --git a/core/src/main/java/org/keycloak/jose/jws/Algorithm.java b/core/src/main/java/org/keycloak/jose/jws/Algorithm.java
+index e223fb76..d4ce3a1d 100755
+--- a/core/src/main/java/org/keycloak/jose/jws/Algorithm.java
++++ b/core/src/main/java/org/keycloak/jose/jws/Algorithm.java
+@@ -60,4 +60,21 @@ public enum Algorithm {
+     public SignatureProvider getProvider() {
+         return provider;
+     }
++
++    /**
++     * Exact, case-sensitive lookup of a JOSE "alg" value.
++     *
++     * @return the matching constant, or {@code null} for a {@code null} or unknown name
++     */
++    public static Algorithm fromName(String name) {
++        if (name == null) {
++            return null;
++        }
++        for (Algorithm algorithm : values()) {
++            if (algorithm.name().equals(name)) {
++                return algorithm;
++            }
++        }
++        return null;
++    }
+ }
+diff --git a/core/src/main/java/org/keycloak/jose/jws/JWSHeader.java b/core/src/main/java/org/keycloak/jose/jws/JWSHeader.java
+index bb903eb1..9b9e31be 100755
+--- a/core/src/main/java/org/keycloak/jose/jws/JWSHeader.java
++++ b/core/src/main/java/org/keycloak/jose/jws/JWSHeader.java
+@@ -42,8 +42,12 @@ import com.fasterxml.jackson.annotation.JsonProperty;
+  */
+ @JsonIgnoreProperties(ignoreUnknown = true)
+ public class JWSHeader implements JOSEHeader {
++    /**
++     * Raw "alg" header value. Kept as a string so that algorithms outside the {@link Algorithm} enum
++     * (for example ML-DSA-65 or composite ML-DSA, provided by SignatureProvider extensions) can be parsed.
++     */
+     @JsonProperty("alg")
+-    private Algorithm algorithm;
++    private String rawAlgorithm;
+ 
+     @JsonProperty("typ")
+     private String type;
+@@ -66,30 +70,41 @@ public class JWSHeader implements JOSEHeader {
+     }
+ 
+     public JWSHeader(Algorithm algorithm, String type, String contentType) {
+-        this.algorithm = algorithm;
++        setAlgorithm(algorithm);
+         this.type = type;
+         this.contentType = contentType;
+     }
+ 
+     public JWSHeader(Algorithm algorithm, String type, String keyId, JWK key) {
+-        this.algorithm = algorithm;
++        setAlgorithm(algorithm);
+         this.type = type;
+         this.keyId = keyId;
+         this.key = key;
+     }
+ 
++    /**
++     * @return the enum constant matching the "alg" header, or {@code null} when the header is absent or names an
++     * algorithm that is not part of {@link Algorithm}. Use {@link #getRawAlgorithm()} to get the value as sent.
++     */
++    @JsonIgnore
+     public Algorithm getAlgorithm() {
+-        return algorithm;
++        return Algorithm.fromName(rawAlgorithm);
+     }
+ 
++    @JsonIgnore
+     public void setAlgorithm(Algorithm algorithm) {
+-        this.algorithm = algorithm;
++        this.rawAlgorithm = algorithm == null ? null : algorithm.name();
+     }
+ 
+     @JsonIgnore
+     @Override
+     public String getRawAlgorithm() {
+-        return getAlgorithm().name();
++        return rawAlgorithm;
++    }
++
++    @JsonIgnore
++    public void setRawAlgorithm(String rawAlgorithm) {
++        this.rawAlgorithm = rawAlgorithm;
+     }
+ 
+     public String getType() {
+diff --git a/core/src/test/java/org/keycloak/jose/jws/JWSHeaderRawAlgorithmTest.java b/core/src/test/java/org/keycloak/jose/jws/JWSHeaderRawAlgorithmTest.java
+new file mode 100644
+index 00000000..b614e1de
+--- /dev/null
++++ b/core/src/test/java/org/keycloak/jose/jws/JWSHeaderRawAlgorithmTest.java
+@@ -0,0 +1,105 @@
++/*
++ * Copyright 2026 Red Hat, Inc. and/or its affiliates
++ * and other contributors as indicated by the @author tags.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.keycloak.jose.jws;
++
++import java.nio.charset.StandardCharsets;
++import java.util.Base64;
++
++import org.keycloak.TokenVerifier;
++import org.keycloak.common.VerificationException;
++import org.keycloak.crypto.SignatureVerifierContext;
++import org.keycloak.representations.JsonWebToken;
++import org.keycloak.util.JsonSerialization;
++
++import org.junit.Assert;
++import org.junit.Test;
++
++/**
++ * The "alg" header must survive parsing even when it names an algorithm outside the legacy {@link Algorithm} enum,
++ * so that signature providers added through the SPI (for example ML-DSA, RFC 9964) can verify such tokens.
++ */
++public class JWSHeaderRawAlgorithmTest {
++
++    private static String b64(String s) {
++        return Base64.getUrlEncoder().withoutPadding().encodeToString(s.getBytes(StandardCharsets.UTF_8));
++    }
++
++    private static String token(String alg) {
++        return b64("{\"alg\":\"" + alg + "\",\"typ\":\"JWT\",\"kid\":\"k1\"}") + "." + b64("{\"sub\":\"alice\"}") + "." + b64("sig");
++    }
++
++    @Test
++    public void unknownAlgorithmIsKeptAsRawValue() throws Exception {
++        JWSInput input = new JWSInput(token("ML-DSA-65"));
++        Assert.assertEquals("ML-DSA-65", input.getHeader().getRawAlgorithm());
++        Assert.assertNull(input.getHeader().getAlgorithm());
++        Assert.assertEquals("k1", input.getHeader().getKeyId());
++    }
++
++    @Test
++    public void knownAlgorithmStillMapsToEnum() throws Exception {
++        JWSInput input = new JWSInput(token("RS256"));
++        Assert.assertEquals(Algorithm.RS256, input.getHeader().getAlgorithm());
++        Assert.assertEquals("RS256", input.getHeader().getRawAlgorithm());
++    }
++
++    @Test
++    public void lookupIsCaseSensitive() throws Exception {
++        JWSInput input = new JWSInput(token("rs256"));
++        Assert.assertNull(input.getHeader().getAlgorithm());
++        Assert.assertEquals("rs256", input.getHeader().getRawAlgorithm());
++    }
++
++    @Test
++    public void serializationWritesRawAlgorithm() throws Exception {
++        JWSHeader header = new JWSHeader();
++        header.setRawAlgorithm("ML-DSA-87-ES384");
++        String json = JsonSerialization.writeValueAsString(header);
++        Assert.assertTrue(json, json.contains("\"alg\":\"ML-DSA-87-ES384\""));
++        JWSHeader parsed = JsonSerialization.readValue(json, JWSHeader.class);
++        Assert.assertEquals("ML-DSA-87-ES384", parsed.getRawAlgorithm());
++
++        JWSHeader legacy = new JWSHeader(Algorithm.ES256, "JWT", null);
++        Assert.assertEquals("ES256", legacy.getRawAlgorithm());
++        Assert.assertTrue(JsonSerialization.writeValueAsString(legacy).contains("\"alg\":\"ES256\""));
++    }
++
++    @Test
++    public void tokenVerifierRejectsUnknownAlgorithmWithoutVerifierContext() {
++        TokenVerifier<JsonWebToken> verifier = TokenVerifier.create(token("ML-DSA-65"), JsonWebToken.class);
++        try {
++            verifier.verifySignature();
++            Assert.fail("expected VerificationException");
++        } catch (VerificationException expected) {
++            Assert.assertEquals("Unknown or unsupported token algorithm", expected.getMessage());
++        }
++    }
++
++    @Test
++    public void tokenVerifierUsesVerifierContextForUnknownAlgorithm() throws Exception {
++        boolean[] called = {false};
++        TokenVerifier<JsonWebToken> verifier = TokenVerifier.create(token("ML-DSA-65"), JsonWebToken.class)
++                .verifierContext(new SignatureVerifierContext() {
++                    @Override public String getKid() { return "k1"; }
++                    @Override public String getAlgorithm() { return "ML-DSA-65"; }
++                    @Override public boolean verify(byte[] data, byte[] signature) { called[0] = true; return true; }
++                });
++        Assert.assertEquals("ML-DSA-65", verifier.getHeader().getRawAlgorithm());
++        verifier.verifySignature();
++        Assert.assertTrue(called[0]);
++    }
++}
+diff --git a/services/src/main/java/org/keycloak/authentication/authenticators/client/AbstractBaseJWTValidator.java b/services/src/main/java/org/keycloak/authentication/authenticators/client/AbstractBaseJWTValidator.java
+index 09665bd9..4d674960 100644
+--- a/services/src/main/java/org/keycloak/authentication/authenticators/client/AbstractBaseJWTValidator.java
++++ b/services/src/main/java/org/keycloak/authentication/authenticators/client/AbstractBaseJWTValidator.java
+@@ -147,11 +147,11 @@ public abstract class AbstractBaseJWTValidator {
+     public boolean validateSignatureAlgorithm(String expectedSignatureAlg) {
+         JWSInput jws = clientAssertionState.getJws();
+ 
+-        if (jws.getHeader().getAlgorithm() == null) {
++        if (jws.getHeader().getRawAlgorithm() == null) {
+             return failure("Invalid signature algorithm");
+         }
+ 
+-        String algorithmName = jws.getHeader().getAlgorithm().name();
++        String algorithmName = jws.getHeader().getRawAlgorithm();
+ 
+         if ("none".equalsIgnoreCase(algorithmName)) {
+             return failure("Invalid signature algorithm");
+diff --git a/services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java b/services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java
+index 78de0039..56c474ba 100644
+--- a/services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java
++++ b/services/src/main/java/org/keycloak/authentication/authenticators/client/AttestationBasedClientAuthenticator.java
+@@ -45,7 +45,6 @@ import org.keycloak.exceptions.TokenSignatureInvalidException;
+ import org.keycloak.exceptions.TokenVerificationException;
+ import org.keycloak.jose.jwk.JWK;
+ import org.keycloak.jose.jwk.JWKParser;
+-import org.keycloak.jose.jws.Algorithm;
+ import org.keycloak.jose.jws.JWSInput;
+ import org.keycloak.models.AuthenticationExecutionModel;
+ import org.keycloak.models.ClientModel;
+@@ -403,8 +402,8 @@ public class AttestationBasedClientAuthenticator extends AbstractClientAuthentic
+ 
+         // Client Attestation JWT signature check
+         //
+-        Algorithm algorithm = jws.getHeader().getAlgorithm();
+-        SignatureProvider signatureProvider = session.getProvider(SignatureProvider.class, algorithm.name());
++        String algorithm = jws.getHeader().getRawAlgorithm();
++        SignatureProvider signatureProvider = algorithm == null ? null : session.getProvider(SignatureProvider.class, algorithm);
+         if (signatureProvider == null) {
+             throw new TokenVerificationException(attestationJwt, "Signature provider not found for algorithm: " + algorithm);
+         }
+@@ -480,8 +479,8 @@ public class AttestationBasedClientAuthenticator extends AbstractClientAuthentic
+ 
+         // Client Attestation PoP JWT signature check
+         //
+-        Algorithm algorithm = jws.getHeader().getAlgorithm();
+-        SignatureProvider signatureProvider = session.getProvider(SignatureProvider.class, algorithm.name());
++        String algorithm = jws.getHeader().getRawAlgorithm();
++        SignatureProvider signatureProvider = algorithm == null ? null : session.getProvider(SignatureProvider.class, algorithm);
+         if (signatureProvider == null) {
+             throw new TokenVerificationException(attestationPoPJwt, "Signature provider not found for algorithm: " + algorithm);
+         }
+diff --git a/services/src/main/java/org/keycloak/jose/jws/DefaultTokenManager.java b/services/src/main/java/org/keycloak/jose/jws/DefaultTokenManager.java
+index 37d06e83..5398d64e 100644
+--- a/services/src/main/java/org/keycloak/jose/jws/DefaultTokenManager.java
++++ b/services/src/main/java/org/keycloak/jose/jws/DefaultTokenManager.java
+@@ -96,7 +96,7 @@ public class DefaultTokenManager implements TokenManager {
+         try {
+             JWSInput jws = new JWSInput(token);
+ 
+-            String signatureAlgorithm = jws.getHeader().getAlgorithm().name();
++            String signatureAlgorithm = jws.getHeader().getRawAlgorithm();
+ 
+             SignatureProvider signatureProvider = session.getProvider(SignatureProvider.class, signatureAlgorithm);
+             if (signatureProvider == null) {
+@@ -184,11 +184,11 @@ public class DefaultTokenManager implements TokenManager {
+ 
+     private <T> T verifyJWS(ClientModel client, Class<T> clazz, JWSInput jws, boolean allowNoneAlgorithm) {
+         try {
+-            String signatureAlgorithm = jws.getHeader().getAlgorithm().name();
++            String signatureAlgorithm = jws.getHeader().getRawAlgorithm();
+             ClientSignatureVerifierProvider signatureProvider = session.getProvider(ClientSignatureVerifierProvider.class, signatureAlgorithm);
+ 
+             if (signatureProvider == null) {
+-                if (allowNoneAlgorithm && jws.getHeader().getAlgorithm().equals(org.keycloak.jose.jws.Algorithm.none)) {
++                if (allowNoneAlgorithm && org.keycloak.jose.jws.Algorithm.none == jws.getHeader().getAlgorithm()) {
+                     return jws.readJsonContent(clazz);
+                 }
+                 return null;
+diff --git a/services/src/main/java/org/keycloak/organization/utils/Organizations.java b/services/src/main/java/org/keycloak/organization/utils/Organizations.java
+index e7bb614f..76c3552d 100644
+--- a/services/src/main/java/org/keycloak/organization/utils/Organizations.java
++++ b/services/src/main/java/org/keycloak/organization/utils/Organizations.java
+@@ -310,7 +310,7 @@ public class Organizations {
+                 .withChecks(TokenVerifier.IS_ACTIVE,
+                         new TokenVerifier.RealmUrlCheck(Urls.realmIssuer(context.getUri().getBaseUri(), realm.getName())));
+ 
+-        SignatureVerifierContext verifierContext = CryptoUtils.getSignatureProvider(session, verifier.getHeader().getAlgorithm().name()).verifier(verifier.getHeader().getKeyId());
++        SignatureVerifierContext verifierContext = CryptoUtils.getSignatureProvider(session, verifier.getHeader().getRawAlgorithm()).verifier(verifier.getHeader().getKeyId());
+         verifier.verifierContext(verifierContext);
+ 
+         return verifier.verify().getToken();
+diff --git a/services/src/main/java/org/keycloak/protocol/oid4vc/issuance/keybinding/AttestationValidatorUtil.java b/services/src/main/java/org/keycloak/protocol/oid4vc/issuance/keybinding/AttestationValidatorUtil.java
+index 314b92e4..66659fbe 100644
+--- a/services/src/main/java/org/keycloak/protocol/oid4vc/issuance/keybinding/AttestationValidatorUtil.java
++++ b/services/src/main/java/org/keycloak/protocol/oid4vc/issuance/keybinding/AttestationValidatorUtil.java
+@@ -16,7 +16,6 @@ import org.keycloak.crypto.SignatureProvider;
+ import org.keycloak.crypto.SignatureVerifierContext;
+ import org.keycloak.jose.jwk.JWK;
+ import org.keycloak.jose.jwk.JWKParser;
+-import org.keycloak.jose.jws.Algorithm;
+ import org.keycloak.jose.jws.JWSHeader;
+ import org.keycloak.jose.jws.JWSInput;
+ import org.keycloak.jose.jws.JWSInputException;
+@@ -113,13 +112,13 @@ public class AttestationValidatorUtil {
+                 throw new VCIssuerException(ErrorType.INVALID_PROOF,
+                         "The x5c certificate chain is not trusted by a configured attester trust provider");
+             }
+-            verifier = verifierFromResolvedJWK(resolvedJwk, header.getAlgorithm().name(), keycloakSession);
++            verifier = verifierFromResolvedJWK(resolvedJwk, header.getRawAlgorithm(), keycloakSession);
+         } else if (header.getKeyId() != null) {
+             JWK resolvedJwk = keyResolver.resolveKey(header.getKeyId(), rawHeader, rawPayload);
+             if (resolvedJwk == null) {
+                 throw new VCIssuerException(ErrorType.INVALID_PROOF, "Key with kid '" + header.getKeyId() + "' not found in trusted key registry");
+             }
+-            verifier = verifierFromResolvedJWK(resolvedJwk, header.getAlgorithm().name(), keycloakSession);
++            verifier = verifierFromResolvedJWK(resolvedJwk, header.getRawAlgorithm(), keycloakSession);
+         } else {
+             throw new VCIssuerException(ErrorType.INVALID_PROOF, "Neither x5c nor kid present in attestation JWT header");
+         }
+@@ -293,8 +292,7 @@ public class AttestationValidatorUtil {
+ 
+     private static void validateJwsHeader(KeycloakSession session, JWSHeader header, VCIssuanceContext vcIssuanceContext,
+                                           String proofTypeKeyForSigningAlgPolicy) {
+-        String alg = Optional.ofNullable(header.getAlgorithm())
+-                .map(Algorithm::name)
++        String alg = Optional.ofNullable(header.getRawAlgorithm())
+                 .orElseThrow(() -> new VCIssuerException(ErrorType.INVALID_PROOF, "Missing algorithm in JWS header"));
+ 
+         List<String> supportedAsymmetricAlgs = CryptoUtils.getSupportedAsymmetricSignatureAlgorithms(session);
+diff --git a/services/src/main/java/org/keycloak/protocol/oid4vc/issuance/keybinding/JwtProofValidator.java b/services/src/main/java/org/keycloak/protocol/oid4vc/issuance/keybinding/JwtProofValidator.java
+index 51e46a7d..a5dca5fd 100644
+--- a/services/src/main/java/org/keycloak/protocol/oid4vc/issuance/keybinding/JwtProofValidator.java
++++ b/services/src/main/java/org/keycloak/protocol/oid4vc/issuance/keybinding/JwtProofValidator.java
+@@ -153,7 +153,7 @@ public class JwtProofValidator extends AbstractProofValidator {
+         Map<String, Object> headerClaims = JsonSerialization.mapper.convertValue(jwsHeader,
+                 new TypeReference<>() {
+                 });
+-        String algorithm = jwsHeader.getAlgorithm().name();
++        String algorithm = jwsHeader.getRawAlgorithm();
+         validateNoPrivateKeyInHeaderClaims(algorithm, headerClaims);
+         KeyAttestationInfo attestationInfo = resolveHeaderAttestation(vcIssuanceContext, headerClaims);
+ 
+@@ -179,7 +179,7 @@ public class JwtProofValidator extends AbstractProofValidator {
+                 }
+             }
+         } else if (jwsHeader.getX5c() != null && !jwsHeader.getX5c().isEmpty()) {
+-            jwk = AttestationValidatorUtil.resolveJwkFromProofX5c(jwsHeader.getX5c(), jwsHeader.getAlgorithm().name());
++            jwk = AttestationValidatorUtil.resolveJwkFromProofX5c(jwsHeader.getX5c(), jwsHeader.getRawAlgorithm());
+         } else {
+             throw new VCIssuerException(ErrorType.INVALID_PROOF, "Missing binding key. JWT must contain either jwk, kid, or x5c in header.");
+         }
+@@ -198,7 +198,7 @@ public class JwtProofValidator extends AbstractProofValidator {
+         AccessToken proofPayload = JsonSerialization.readValue(jwsInput.getContent(), AccessToken.class);
+         validateProofPayload(vcIssuanceContext, proofPayload);
+ 
+-        SignatureVerifierContext signatureVerifierContext = getVerifier(jwk, jwsHeader.getAlgorithm().name());
++        SignatureVerifierContext signatureVerifierContext = getVerifier(jwk, jwsHeader.getRawAlgorithm());
+         if (signatureVerifierContext == null) {
+             throw new VCIssuerException(ErrorType.INVALID_PROOF, "No verifier configured for " + jwsHeader.getAlgorithm());
+         }
+diff --git a/services/src/main/java/org/keycloak/protocol/oidc/AccessTokenIntrospectionProvider.java b/services/src/main/java/org/keycloak/protocol/oidc/AccessTokenIntrospectionProvider.java
+index 77b4a00e..061888d8 100644
+--- a/services/src/main/java/org/keycloak/protocol/oidc/AccessTokenIntrospectionProvider.java
++++ b/services/src/main/java/org/keycloak/protocol/oidc/AccessTokenIntrospectionProvider.java
+@@ -254,7 +254,7 @@ public class AccessTokenIntrospectionProvider<T extends AccessToken> implements
+             TokenVerifier<T> verifier = TokenVerifier.create(tokenStr, getTokenClass())
+                     .realmUrl(Urls.realmIssuer(session.getContext().getUri().getBaseUri(), realm.getName()));
+ 
+-            SignatureVerifierContext verifierContext = CryptoUtils.getSignatureProvider(session, verifier.getHeader().getAlgorithm().name()).verifier(verifier.getHeader().getKeyId());
++            SignatureVerifierContext verifierContext = CryptoUtils.getSignatureProvider(session, verifier.getHeader().getRawAlgorithm()).verifier(verifier.getHeader().getKeyId());
+             verifier.verifierContext(verifierContext);
+ 
+             this.token = verifier.verify().getToken();
+diff --git a/services/src/main/java/org/keycloak/protocol/oidc/endpoints/UserInfoEndpoint.java b/services/src/main/java/org/keycloak/protocol/oidc/endpoints/UserInfoEndpoint.java
+index 9cf15042..dcc78b62 100755
+--- a/services/src/main/java/org/keycloak/protocol/oidc/endpoints/UserInfoEndpoint.java
++++ b/services/src/main/java/org/keycloak/protocol/oidc/endpoints/UserInfoEndpoint.java
+@@ -51,7 +51,6 @@ import org.keycloak.jose.jwe.JWEException;
+ import org.keycloak.jose.jwe.alg.JWEAlgorithmProvider;
+ import org.keycloak.jose.jwe.enc.JWEEncryptionProvider;
+ import org.keycloak.jose.jwk.JWK;
+-import org.keycloak.jose.jws.Algorithm;
+ import org.keycloak.jose.jws.JWSBuilder;
+ import org.keycloak.jose.jws.JWSHeader;
+ import org.keycloak.keys.loader.PublicKeyStorageManager;
+@@ -199,11 +198,11 @@ public class UserInfoEndpoint {
+             verifier = DPoPUtil.withDPoPVerifier(verifier, realm, new DPoPUtil.Validator(session).request(request).uriInfo(session.getContext().getUri()).accessToken(tokenForUserInfo.getToken()));
+ 
+             JWSHeader header = verifier.getHeader();
+-            Algorithm algorithm = header.getAlgorithm();
++            String algorithm = header.getRawAlgorithm();
+             if (algorithm == null) {
+                 throw new VerificationException("Missing token algorithm");
+             }
+-            SignatureVerifierContext verifierContext = CryptoUtils.getSignatureProvider(session, algorithm.name()).verifier(header.getKeyId());
++            SignatureVerifierContext verifierContext = CryptoUtils.getSignatureProvider(session, algorithm).verifier(header.getKeyId());
+             verifier.verifierContext(verifierContext);
+ 
+             token = verifier.verify().getToken();
+diff --git a/services/src/main/java/org/keycloak/services/clientpolicy/executor/SecureSigningAlgorithmForSignedJwtExecutor.java b/services/src/main/java/org/keycloak/services/clientpolicy/executor/SecureSigningAlgorithmForSignedJwtExecutor.java
+index 73664ad1..605089c9 100644
+--- a/services/src/main/java/org/keycloak/services/clientpolicy/executor/SecureSigningAlgorithmForSignedJwtExecutor.java
++++ b/services/src/main/java/org/keycloak/services/clientpolicy/executor/SecureSigningAlgorithmForSignedJwtExecutor.java
+@@ -116,7 +116,7 @@ public class SecureSigningAlgorithmForSignedJwtExecutor implements ClientPolicyE
+         } catch (JWSInputException e) {
+             throw new ClientPolicyException(OAuthErrorException.INVALID_REQUEST, "not allowed input format.");
+         }
+-        verifySecureSigningAlgorithm(jws.getHeader().getAlgorithm().name());
++        verifySecureSigningAlgorithm(jws.getHeader().getRawAlgorithm());
+     }
+ 
+     private boolean supportsClientAssertion(String clientAuthenticatorType) {
+diff --git a/services/src/main/java/org/keycloak/services/clientregistration/ClientRegistrationTokenUtils.java b/services/src/main/java/org/keycloak/services/clientregistration/ClientRegistrationTokenUtils.java
+index 662f9a42..bf1658f3 100755
+--- a/services/src/main/java/org/keycloak/services/clientregistration/ClientRegistrationTokenUtils.java
++++ b/services/src/main/java/org/keycloak/services/clientregistration/ClientRegistrationTokenUtils.java
+@@ -106,7 +106,7 @@ public class ClientRegistrationTokenUtils {
+                 new TokenVerifierProviderManager().additionalAccessTokenVerifications(ctx);
+             }
+ 
+-            SignatureVerifierContext verifierContext = CryptoUtils.getSignatureProvider(session, verifier.getHeader().getAlgorithm().name()).verifier(verifier.getHeader().getKeyId());
++            SignatureVerifierContext verifierContext = CryptoUtils.getSignatureProvider(session, verifier.getHeader().getRawAlgorithm()).verifier(verifier.getHeader().getKeyId());
+             verifier.verifierContext(verifierContext);
+ 
+             kid = verifierContext.getKid();
+diff --git a/services/src/main/java/org/keycloak/services/managers/AuthenticationManager.java b/services/src/main/java/org/keycloak/services/managers/AuthenticationManager.java
+index 08a52878..75bab46e 100755
+--- a/services/src/main/java/org/keycloak/services/managers/AuthenticationManager.java
++++ b/services/src/main/java/org/keycloak/services/managers/AuthenticationManager.java
+@@ -275,7 +275,7 @@ public class AuthenticationManager {
+               .withChecks(VALIDATE_IDENTITY_COOKIE);
+ 
+             String kid = verifier.getHeader().getKeyId();
+-            String algorithm = verifier.getHeader().getAlgorithm().name();
++            String algorithm = verifier.getHeader().getRawAlgorithm();
+ 
+             SignatureVerifierContext signatureVerifier = CryptoUtils.getSignatureProvider(session, algorithm).verifier(kid);
+             verifier.verifierContext(signatureVerifier);
+@@ -1655,7 +1655,7 @@ public class AuthenticationManager {
+             }
+ 
+             String kid = verifier.getHeader().getKeyId();
+-            String algorithm = verifier.getHeader().getAlgorithm().name();
++            String algorithm = verifier.getHeader().getRawAlgorithm();
+ 
+             SignatureProvider signatureProvider = session.getProvider(SignatureProvider.class, algorithm);
+             if (signatureProvider == null) {
+diff --git a/services/src/main/java/org/keycloak/services/resources/LoginActionsService.java b/services/src/main/java/org/keycloak/services/resources/LoginActionsService.java
+index f6bb8883..350d46b1 100755
+--- a/services/src/main/java/org/keycloak/services/resources/LoginActionsService.java
++++ b/services/src/main/java/org/keycloak/services/resources/LoginActionsService.java
+@@ -628,7 +628,7 @@ public class LoginActionsService {
+                     );
+ 
+             String kid = verifier.getHeader().getKeyId();
+-            String algorithm = verifier.getHeader().getAlgorithm().name();
++            String algorithm = verifier.getHeader().getRawAlgorithm();
+ 
+             SignatureProvider signatureProvider = session.getProvider(SignatureProvider.class, algorithm);
+             if (signatureProvider == null) {
+diff --git a/services/src/main/java/org/keycloak/services/util/DPoPUtil.java b/services/src/main/java/org/keycloak/services/util/DPoPUtil.java
+index ba432da7..ae92b48e 100644
+--- a/services/src/main/java/org/keycloak/services/util/DPoPUtil.java
++++ b/services/src/main/java/org/keycloak/services/util/DPoPUtil.java
+@@ -189,13 +189,13 @@ public class DPoPUtil {
+             throw new VerificationException("Invalid or missing type in DPoP header: " + header.getType());
+         }
+ 
+-        if (header.getAlgorithm() == null) {
++        if (header.getRawAlgorithm() == null) {
+             throw new VerificationException("No alg in DPoP header");
+         }
+ 
+-        String algorithm = header.getAlgorithm().name();
++        String algorithm = header.getRawAlgorithm();
+         if (!getDPoPSupportedAlgorithms(session).contains(algorithm)) {
+-            throw new VerificationException("Unsupported DPoP algorithm: " + header.getAlgorithm());
++            throw new VerificationException("Unsupported DPoP algorithm: " + header.getRawAlgorithm());
+         }
+ 
+         JWK jwk = header.getKey();
+@@ -223,7 +223,7 @@ public class DPoPUtil {
+             }
+         }
+ 
+-        key.setAlgorithm(header.getAlgorithm().name());
++        key.setAlgorithm(header.getRawAlgorithm());
+ 
+         SignatureVerifierContext signatureVerifier = CryptoUtils.getSignatureProvider(session, algorithm).verifier(key);
+         verifier.verifierContext(signatureVerifier);
+-- 
+2.54.0 (Apple Git-157)
+

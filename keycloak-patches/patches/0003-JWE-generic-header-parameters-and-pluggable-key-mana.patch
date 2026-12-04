@@ -1,0 +1,455 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Loic-des-Rochettes
+ <128592888+Loic-des-Rochettes@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:51:55 +0100
+Subject: [PATCH] JWE: generic header parameters and pluggable key management
+ algorithms
+
+- JWEHeader keeps parameters without a dedicated field (HPKE "ek", "psk_id") through parsing,
+  toBuilder() and serialization
+- JWEAlgorithmProviderLocator (ServiceLoader) supplies JWE "alg" implementations unknown to the
+  crypto provider, so decryption paths that rely on JWE.verifyAndDecodeJwe() accept HPKE-based
+  algorithms; built-in algorithms cannot be overridden
+---
+ .../java/org/keycloak/jose/jwe/JWEHeader.java |  61 +++++-
+ .../org/keycloak/jose/jwe/JWERegistry.java    |  18 +-
+ .../jwe/alg/JWEAlgorithmProviderLocator.java  |  81 ++++++++
+ .../test/DefaultCryptoJWEExtensionTest.java   | 173 ++++++++++++++++++
+ ...k.jose.jwe.alg.JWEAlgorithmProviderLocator |   1 +
+ 5 files changed, 330 insertions(+), 4 deletions(-)
+ create mode 100644 core/src/main/java/org/keycloak/jose/jwe/alg/JWEAlgorithmProviderLocator.java
+ create mode 100644 crypto/default/src/test/java/org/keycloak/crypto/def/test/DefaultCryptoJWEExtensionTest.java
+ create mode 100644 crypto/default/src/test/resources/META-INF/services/org.keycloak.jose.jwe.alg.JWEAlgorithmProviderLocator
+
+diff --git a/core/src/main/java/org/keycloak/jose/jwe/JWEHeader.java b/core/src/main/java/org/keycloak/jose/jwe/JWEHeader.java
+index e79b74dd..b253c33d 100644
+--- a/core/src/main/java/org/keycloak/jose/jwe/JWEHeader.java
++++ b/core/src/main/java/org/keycloak/jose/jwe/JWEHeader.java
+@@ -19,11 +19,15 @@ package org.keycloak.jose.jwe;
+ 
+ import java.io.IOException;
+ import java.io.UncheckedIOException;
++import java.util.LinkedHashMap;
++import java.util.Map;
+ 
+ import org.keycloak.jose.JOSEHeader;
+ import org.keycloak.jose.jwk.ECPublicJWK;
+ import org.keycloak.json.KeycloakJsonMapperFactory;
+ 
++import com.fasterxml.jackson.annotation.JsonAnyGetter;
++import com.fasterxml.jackson.annotation.JsonAnySetter;
+ import com.fasterxml.jackson.annotation.JsonIgnore;
+ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+ import com.fasterxml.jackson.annotation.JsonProperty;
+@@ -61,6 +65,17 @@ public class JWEHeader implements JOSEHeader {
+     @JsonProperty("apv")
+     private String agreementPartyVInfo;
+ 
++    /**
++     * HPKE encapsulated key (draft-ietf-jose-hpke-encrypt, Key Encryption mode).
++     */
++    public static final String ENCAPSULATED_KEY = "ek";
++
++    /**
++     * Header parameters not modelled by a dedicated field (for example "ek" or "psk_id" used by HPKE-based
++     * algorithms provided by extensions). They are kept when parsing and written back when serializing.
++     */
++    private Map<String, Object> otherClaims = new LinkedHashMap<>();
++
+     public JWEHeader() {
+     }
+ 
+@@ -98,6 +113,16 @@ public class JWEHeader implements JOSEHeader {
+         this.agreementPartyVInfo = agreementPartyVInfo;
+     }
+ 
++    public JWEHeader(String algorithm, String encryptionAlgorithm, String compressionAlgorithm, String keyId, String contentType,
++            String type, ECPublicJWK ephemeralPublicKey, String agreementPartyUInfo, String agreementPartyVInfo,
++            Map<String, Object> otherClaims) {
++        this(algorithm, encryptionAlgorithm, compressionAlgorithm, keyId, contentType, type, ephemeralPublicKey,
++                agreementPartyUInfo, agreementPartyVInfo);
++        if (otherClaims != null) {
++            this.otherClaims.putAll(otherClaims);
++        }
++    }
++
+     public String getAlgorithm() {
+         return algorithm;
+     }
+@@ -140,6 +165,25 @@ public class JWEHeader implements JOSEHeader {
+         return agreementPartyVInfo;
+     }
+ 
++    @JsonAnyGetter
++    public Map<String, Object> getOtherClaims() {
++        return otherClaims;
++    }
++
++    @JsonAnySetter
++    public void setOtherClaims(String name, Object value) {
++        otherClaims.put(name, value);
++    }
++
++    /**
++     * @return the header parameter as a string, or {@code null} if absent or not a string
++     */
++    @JsonIgnore
++    public String getOtherClaimAsString(String name) {
++        Object value = otherClaims.get(name);
++        return value instanceof String ? (String) value : null;
++    }
++
+     public String toString() {
+         try {
+             return KeycloakJsonMapperFactory.mapper().writeValueAsString(this);
+@@ -152,7 +196,7 @@ public class JWEHeader implements JOSEHeader {
+         return builder().algorithm(algorithm).encryptionAlgorithm(encryptionAlgorithm)
+                 .compressionAlgorithm(compressionAlgorithm).type(type).contentType(contentType)
+                 .keyId(keyId).ephemeralPublicKey(ephemeralPublicKey).agreementPartyUInfo(agreementPartyUInfo)
+-                .agreementPartyVInfo(agreementPartyVInfo);
++                .agreementPartyVInfo(agreementPartyVInfo).otherClaims(otherClaims);
+     }
+ 
+     public static JWEHeaderBuilder builder() {
+@@ -169,6 +213,19 @@ public class JWEHeader implements JOSEHeader {
+         private ECPublicJWK ephemeralPublicKey = null;
+         private String agreementPartyUInfo = null;
+         private String agreementPartyVInfo = null;
++        private final Map<String, Object> otherClaims = new LinkedHashMap<>();
++
++        public JWEHeaderBuilder otherClaim(String name, Object value) {
++            this.otherClaims.put(name, value);
++            return this;
++        }
++
++        public JWEHeaderBuilder otherClaims(Map<String, Object> otherClaims) {
++            if (otherClaims != null) {
++                this.otherClaims.putAll(otherClaims);
++            }
++            return this;
++        }
+ 
+         public JWEHeaderBuilder algorithm(String algorithm) {
+             this.algorithm = algorithm;
+@@ -217,7 +274,7 @@ public class JWEHeader implements JOSEHeader {
+ 
+         public JWEHeader build() {
+             return new JWEHeader(algorithm, encryptionAlgorithm, compressionAlgorithm, keyId, contentType,
+-                    type, ephemeralPublicKey, agreementPartyUInfo, agreementPartyVInfo);
++                    type, ephemeralPublicKey, agreementPartyUInfo, agreementPartyVInfo, otherClaims);
+         }
+     }
+ }
+diff --git a/core/src/main/java/org/keycloak/jose/jwe/JWERegistry.java b/core/src/main/java/org/keycloak/jose/jwe/JWERegistry.java
+index 2785f339..0c444d6f 100644
+--- a/core/src/main/java/org/keycloak/jose/jwe/JWERegistry.java
++++ b/core/src/main/java/org/keycloak/jose/jwe/JWERegistry.java
+@@ -23,6 +23,7 @@ import java.util.Map;
+ import org.keycloak.common.crypto.CryptoIntegration;
+ import org.keycloak.jose.jwe.alg.DirectAlgorithmProvider;
+ import org.keycloak.jose.jwe.alg.JWEAlgorithmProvider;
++import org.keycloak.jose.jwe.alg.JWEAlgorithmProviderLocator;
+ import org.keycloak.jose.jwe.enc.AesCbcHmacShaEncryptionProvider;
+ import org.keycloak.jose.jwe.enc.AesGcmJWEEncryptionProvider;
+ import org.keycloak.jose.jwe.enc.JWEEncryptionProvider;
+@@ -51,9 +52,22 @@ class JWERegistry {
+         // https://tools.ietf.org/html/rfc7518#page-12
+         if (JWEConstants.DIRECT.equals(alg)) {
+             return new DirectAlgorithmProvider();
+-        } else {
+-            return CryptoIntegration.getProvider().getAlgorithmProvider(JWEAlgorithmProvider.class, alg);
+         }
++        IllegalArgumentException notBuiltIn = null;
++        try {
++            JWEAlgorithmProvider builtIn = CryptoIntegration.getProvider().getAlgorithmProvider(JWEAlgorithmProvider.class, alg);
++            if (builtIn != null) {
++                return builtIn;
++            }
++        } catch (IllegalArgumentException e) {
++            notBuiltIn = e;
++        }
++        // Built-in algorithms always win; extensions are only consulted for names the crypto provider does not know.
++        JWEAlgorithmProvider provider = JWEAlgorithmProviderLocator.locate(alg);
++        if (provider == null && notBuiltIn != null) {
++            throw notBuiltIn;
++        }
++        return provider;
+     }
+ 
+ 
+diff --git a/core/src/main/java/org/keycloak/jose/jwe/alg/JWEAlgorithmProviderLocator.java b/core/src/main/java/org/keycloak/jose/jwe/alg/JWEAlgorithmProviderLocator.java
+new file mode 100644
+index 00000000..24d7a54c
+--- /dev/null
++++ b/core/src/main/java/org/keycloak/jose/jwe/alg/JWEAlgorithmProviderLocator.java
+@@ -0,0 +1,81 @@
++/*
++ * Copyright 2026 Red Hat, Inc. and/or its affiliates
++ * and other contributors as indicated by the @author tags.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.keycloak.jose.jwe.alg;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.HashSet;
++import java.util.List;
++import java.util.ServiceLoader;
++import java.util.Set;
++
++/**
++ * Lets extensions contribute JWE key management algorithms ("alg") that the active
++ * {@link org.keycloak.common.crypto.CryptoProvider} does not implement, for example HPKE-based algorithms
++ * (draft-ietf-jose-hpke-encrypt). Implementations are discovered with {@link ServiceLoader}.
++ * <p>
++ * Lookups by {@code JWE.verifyAndDecodeJwe()} reach this locator only for names unknown to the crypto provider,
++ * so an extension cannot replace a built-in algorithm.
++ */
++public interface JWEAlgorithmProviderLocator {
++
++    /**
++     * @return the provider for the algorithm, or {@code null} if this locator does not support it
++     */
++    JWEAlgorithmProvider getAlgorithmProvider(String algorithm);
++
++    static JWEAlgorithmProvider locate(String algorithm) {
++        if (algorithm == null) {
++            return null;
++        }
++        for (JWEAlgorithmProviderLocator locator : Holder.locators()) {
++            JWEAlgorithmProvider provider = locator.getAlgorithmProvider(algorithm);
++            if (provider != null) {
++                return provider;
++            }
++        }
++        return null;
++    }
++
++    final class Holder {
++        private static volatile List<JWEAlgorithmProviderLocator> locators;
++
++        private Holder() {
++        }
++
++        static List<JWEAlgorithmProviderLocator> locators() {
++            List<JWEAlgorithmProviderLocator> loaded = locators;
++            if (loaded == null) {
++                List<JWEAlgorithmProviderLocator> list = new ArrayList<>();
++                Set<String> seen = new HashSet<>();
++                for (ClassLoader cl : new ClassLoader[] { Thread.currentThread().getContextClassLoader(), JWEAlgorithmProviderLocator.class.getClassLoader() }) {
++                    if (cl == null) {
++                        continue;
++                    }
++                    for (JWEAlgorithmProviderLocator locator : ServiceLoader.load(JWEAlgorithmProviderLocator.class, cl)) {
++                        if (seen.add(locator.getClass().getName())) {
++                            list.add(locator);
++                        }
++                    }
++                }
++                loaded = Collections.unmodifiableList(list);
++                locators = loaded;
++            }
++            return loaded;
++        }
++    }
++}
+diff --git a/crypto/default/src/test/java/org/keycloak/crypto/def/test/DefaultCryptoJWEExtensionTest.java b/crypto/default/src/test/java/org/keycloak/crypto/def/test/DefaultCryptoJWEExtensionTest.java
+new file mode 100644
+index 00000000..6b8a812a
+--- /dev/null
++++ b/crypto/default/src/test/java/org/keycloak/crypto/def/test/DefaultCryptoJWEExtensionTest.java
+@@ -0,0 +1,173 @@
++/*
++ * Copyright 2026 Red Hat, Inc. and/or its affiliates
++ * and other contributors as indicated by the @author tags.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.keycloak.crypto.def.test;
++
++import java.nio.charset.StandardCharsets;
++import java.security.Key;
++import java.security.MessageDigest;
++import java.security.SecureRandom;
++import java.util.Base64;
++
++import javax.crypto.spec.SecretKeySpec;
++
++import org.keycloak.common.crypto.CryptoIntegration;
++import org.keycloak.common.util.Environment;
++import org.keycloak.jose.JOSEParser;
++import org.keycloak.jose.jwe.JWE;
++import org.keycloak.jose.jwe.JWEConstants;
++import org.keycloak.jose.jwe.JWEHeader;
++import org.keycloak.jose.jwe.JWEKeyStorage;
++import org.keycloak.jose.jwe.alg.JWEAlgorithmProvider;
++import org.keycloak.jose.jwe.alg.JWEAlgorithmProviderLocator;
++import org.keycloak.jose.jwe.enc.JWEEncryptionProvider;
++import org.keycloak.util.JsonSerialization;
++
++import org.junit.Assert;
++import org.junit.Assume;
++import org.junit.BeforeClass;
++import org.junit.Test;
++
++/**
++ * JWE key management algorithms contributed through {@link JWEAlgorithmProviderLocator}, and generic JWE header
++ * parameters such as the HPKE "ek".
++ */
++public class DefaultCryptoJWEExtensionTest {
++
++    /** Test-only scheme: the CEK is XORed with SHA-256(ek || secret). Not a real algorithm. */
++    public static final String TEST_ALG = "TEST-KE";
++
++    @BeforeClass
++    public static void init() {
++        Assume.assumeFalse("Java is in FIPS mode", Environment.isJavaInFipsMode());
++        CryptoIntegration.init(DefaultCryptoJWEExtensionTest.class.getClassLoader());
++    }
++
++    public static class TestLocator implements JWEAlgorithmProviderLocator {
++        @Override
++        public JWEAlgorithmProvider getAlgorithmProvider(String algorithm) {
++            if (TEST_ALG.equals(algorithm)) {
++                return new TestProvider();
++            }
++            if (JWEConstants.RSA_OAEP.equals(algorithm)) {
++                throw new AssertionError("built-in algorithms must not be looked up in extensions");
++            }
++            return null;
++        }
++    }
++
++    static class TestProvider implements JWEAlgorithmProvider {
++        private static byte[] mask(byte[] ek, Key key, int len) throws Exception {
++            MessageDigest md = MessageDigest.getInstance("SHA-256");
++            md.update(ek);
++            md.update(key.getEncoded());
++            byte[] h = md.digest();
++            byte[] out = new byte[len];
++            for (int i = 0; i < len; i++) {
++                out[i] = h[i % h.length];
++            }
++            return out;
++        }
++
++        private static byte[] xor(byte[] a, byte[] b) {
++            byte[] r = new byte[a.length];
++            for (int i = 0; i < a.length; i++) {
++                r[i] = (byte) (a[i] ^ b[i]);
++            }
++            return r;
++        }
++
++        @Override
++        public byte[] decodeCek(byte[] encodedCek, Key encryptionKey, JWEHeader header, JWEEncryptionProvider encryptionProvider) throws Exception {
++            byte[] ek = Base64.getUrlDecoder().decode(header.getOtherClaimAsString(JWEHeader.ENCAPSULATED_KEY));
++            return xor(encodedCek, mask(ek, encryptionKey, encodedCek.length));
++        }
++
++        @Override
++        public byte[] encodeCek(JWEEncryptionProvider encryptionProvider, JWEKeyStorage keyStorage, Key encryptionKey, JWEHeader.JWEHeaderBuilder headerBuilder) throws Exception {
++            byte[] ek = new byte[16];
++            new SecureRandom().nextBytes(ek);
++            headerBuilder.otherClaim(JWEHeader.ENCAPSULATED_KEY, Base64.getUrlEncoder().withoutPadding().encodeToString(ek));
++            byte[] cek = keyStorage.getCekBytes();
++            return xor(cek, mask(ek, encryptionKey, cek.length));
++        }
++    }
++
++    @Test
++    public void headerKeepsUnknownParameters() throws Exception {
++        JWEHeader header = JsonSerialization.readValue("{\"alg\":\"HPKE-10-KE\",\"enc\":\"A256GCM\",\"ek\":\"AAEC\",\"psk_id\":\"p1\"}", JWEHeader.class);
++        Assert.assertEquals("AAEC", header.getOtherClaimAsString(JWEHeader.ENCAPSULATED_KEY));
++        JWEHeader rebuilt = header.toBuilder().keyId("k1").build();
++        Assert.assertEquals("AAEC", rebuilt.getOtherClaimAsString("ek"));
++        Assert.assertEquals("p1", rebuilt.getOtherClaimAsString("psk_id"));
++        String json = JsonSerialization.writeValueAsString(rebuilt);
++        Assert.assertTrue(json, json.contains("\"ek\":\"AAEC\""));
++        Assert.assertTrue(json, json.contains("\"kid\":\"k1\""));
++    }
++
++    @Test
++    public void extensionAlgorithmRoundTripsThroughDefaultRegistry() throws Exception {
++        Key key = new SecretKeySpec(new byte[32], "RAW");
++        JWE jwe = new JWE()
++                .header(JWEHeader.builder().algorithm(TEST_ALG).encryptionAlgorithm(JWEConstants.A256GCM).keyId("k1").build())
++                .content("hello".getBytes(StandardCharsets.UTF_8));
++        jwe.getKeyStorage().setEncryptionKey(key);
++        String compact = jwe.encodeJwe();
++
++        JWE parsed = (JWE) JOSEParser.parse(compact);
++        JWEHeader header = (JWEHeader) parsed.getHeader();
++        Assert.assertEquals(TEST_ALG, header.getAlgorithm());
++        Assert.assertNotNull("ek must be in the protected header", header.getOtherClaimAsString(JWEHeader.ENCAPSULATED_KEY));
++
++        parsed.getKeyStorage().setDecryptionKey(key);
++        Assert.assertEquals("hello", new String(parsed.verifyAndDecodeJwe().getContent(), StandardCharsets.UTF_8));
++    }
++
++    @Test
++    public void tamperedEncapsulatedKeyFailsDecryption() throws Exception {
++        Key key = new SecretKeySpec(new byte[32], "RAW");
++        JWE jwe = new JWE()
++                .header(JWEHeader.builder().algorithm(TEST_ALG).encryptionAlgorithm(JWEConstants.A256GCM).build())
++                .content("hello".getBytes(StandardCharsets.UTF_8));
++        jwe.getKeyStorage().setEncryptionKey(key);
++        String[] parts = jwe.encodeJwe().split("\\.");
++        JWEHeader header = JsonSerialization.readValue(Base64.getUrlDecoder().decode(parts[0]), JWEHeader.class);
++        JWEHeader tampered = header.toBuilder().otherClaim("ek", "AAAAAAAAAAAAAAAAAAAAAA").build();
++        parts[0] = Base64.getUrlEncoder().withoutPadding().encodeToString(JsonSerialization.writeValueAsBytes(tampered));
++        JWE parsed = (JWE) JOSEParser.parse(String.join(".", parts));
++        parsed.getKeyStorage().setDecryptionKey(key);
++        try {
++            parsed.verifyAndDecodeJwe();
++            Assert.fail("decryption must fail");
++        } catch (Exception expected) {
++            // AEAD tag check fails: header and CEK are both bound
++        }
++    }
++
++    @Test
++    public void unknownAlgorithmStillFails() {
++        JWE jwe = new JWE()
++                .header(JWEHeader.builder().algorithm("NOPE").encryptionAlgorithm(JWEConstants.A256GCM).build())
++                .content(new byte[] { 1 });
++        jwe.getKeyStorage().setEncryptionKey(new SecretKeySpec(new byte[32], "RAW"));
++        try {
++            jwe.encodeJwe();
++            Assert.fail();
++        } catch (Exception expected) {
++            Assert.assertTrue(String.valueOf(expected.getCause()), expected.getCause() instanceof IllegalArgumentException);
++        }
++    }
++}
+diff --git a/crypto/default/src/test/resources/META-INF/services/org.keycloak.jose.jwe.alg.JWEAlgorithmProviderLocator b/crypto/default/src/test/resources/META-INF/services/org.keycloak.jose.jwe.alg.JWEAlgorithmProviderLocator
+new file mode 100644
+index 00000000..34de721f
+--- /dev/null
++++ b/crypto/default/src/test/resources/META-INF/services/org.keycloak.jose.jwe.alg.JWEAlgorithmProviderLocator
+@@ -0,0 +1 @@
++org.keycloak.crypto.def.test.DefaultCryptoJWEExtensionTest$TestLocator
+-- 
+2.54.0 (Apple Git-157)
+

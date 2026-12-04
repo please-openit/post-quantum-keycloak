@@ -1,0 +1,938 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Loic-des-Rochettes
+ <128592888+Loic-des-Rochettes@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:57:31 +0100
+Subject: [PATCH] SAML: experimental ML-DSA and SLH-DSA XML signatures
+
+- SignatureAlgorithm gains MLDSA_44/65/87 and SLHDSA_* methods (URIs of
+  draft-eastlake-rfc9231bis-xmlsec-uris-11, pure variants, empty context)
+- PostQuantumXMLSignature signs and validates them with the Santuario native API, since the
+  JSR-105 implementation rejects unknown SignatureMethod URIs; validation keeps the KeyInfo
+  hint semantics, secure validation and rejects ambiguous IDs (signature wrapping)
+- IdP-side SAML signing selects the realm key matching the client signature algorithm;
+  certificates of post-quantum keys are published in the IdP metadata
+- Admin console lists the new client signature algorithms
+---
+ .../src/clients/add/SamlSignature.tsx         |   8 +
+ .../org/keycloak/saml/SignatureAlgorithm.java |  46 +-
+ .../core/util/PostQuantumXMLSignature.java    | 424 ++++++++++++++++++
+ .../core/util/XMLSignatureUtil.java           |  19 +
+ .../util/PostQuantumXMLSignatureTest.java     | 155 +++++++
+ .../keycloak/protocol/saml/SamlProtocol.java  |  12 +-
+ .../keycloak/protocol/saml/SamlService.java   |   9 +-
+ .../protocol/saml/SamlSigningKeys.java        |  70 +++
+ 8 files changed, 730 insertions(+), 13 deletions(-)
+ create mode 100644 saml-core/src/main/java/org/keycloak/saml/processing/core/util/PostQuantumXMLSignature.java
+ create mode 100644 saml-core/src/test/java/org/keycloak/saml/processing/core/util/PostQuantumXMLSignatureTest.java
+ create mode 100644 services/src/main/java/org/keycloak/protocol/saml/SamlSigningKeys.java
+
+diff --git a/js/apps/admin-ui/src/clients/add/SamlSignature.tsx b/js/apps/admin-ui/src/clients/add/SamlSignature.tsx
+index ac5b2fb9..82b12389 100644
+--- a/js/apps/admin-ui/src/clients/add/SamlSignature.tsx
++++ b/js/apps/admin-ui/src/clients/add/SamlSignature.tsx
+@@ -14,6 +14,14 @@ export const SIGNATURE_ALGORITHMS = [
+   "RSA_SHA512",
+   "RSA_SHA512_MGF1",
+   "DSA_SHA1",
++  "MLDSA_44",
++  "MLDSA_65",
++  "MLDSA_87",
++  "SLHDSA_SHA2_128S",
++  "SLHDSA_SHAKE_128S",
++  "SLHDSA_SHA2_256S",
++  "SLHDSA_SHAKE_256S",
++  "SLHDSA_SHAKE_256F",
+ ] as const;
+ 
+ const KEYNAME_TRANSFORMER = ["NONE", "KEY_ID", "CERT_SUBJECT"] as const;
+diff --git a/saml-core/src/main/java/org/keycloak/saml/SignatureAlgorithm.java b/saml-core/src/main/java/org/keycloak/saml/SignatureAlgorithm.java
+index db3a863d..dca7e042 100755
+--- a/saml-core/src/main/java/org/keycloak/saml/SignatureAlgorithm.java
++++ b/saml-core/src/main/java/org/keycloak/saml/SignatureAlgorithm.java
+@@ -31,11 +31,29 @@ public enum SignatureAlgorithm {
+     RSA_SHA256_MGF1("http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1", "http://www.w3.org/2001/04/xmlenc#sha256", "SHA256withRSAandMGF1"),
+     RSA_SHA512("http://www.w3.org/2001/04/xmldsig-more#rsa-sha512", "http://www.w3.org/2001/04/xmlenc#sha512", "SHA512withRSA"),
+     RSA_SHA512_MGF1("http://www.w3.org/2007/05/xmldsig-more#sha512-rsa-MGF1", "http://www.w3.org/2001/04/xmlenc#sha512", "SHA512withRSAandMGF1"),
+-    DSA_SHA1("http://www.w3.org/2000/09/xmldsig#dsa-sha1", "http://www.w3.org/2000/09/xmldsig#sha1", "SHA1withDSA")
++    DSA_SHA1("http://www.w3.org/2000/09/xmldsig#dsa-sha1", "http://www.w3.org/2000/09/xmldsig#sha1", "SHA1withDSA"),
++
++    // Post-quantum signature methods. Experimental: URIs from draft-eastlake-rfc9231bis-xmlsec-uris-11 (individual
++    // submission), pure ML-DSA / SLH-DSA with an empty context. Realm keys are selected by the JOSE algorithm name.
++    MLDSA_44(Constants.XMLDSIG_MORE_2026 + "ml-dsa-44", Constants.SHA512_DIGEST, "ML-DSA-44", "ML-DSA-44"),
++    MLDSA_65(Constants.XMLDSIG_MORE_2026 + "ml-dsa-65", Constants.SHA512_DIGEST, "ML-DSA-65", "ML-DSA-65"),
++    MLDSA_87(Constants.XMLDSIG_MORE_2026 + "ml-dsa-87", Constants.SHA512_DIGEST, "ML-DSA-87", "ML-DSA-87"),
++    SLHDSA_SHA2_128S(Constants.XMLDSIG_MORE_2026 + "slh-dsa-sha2-128s", Constants.SHA512_DIGEST, "SLH-DSA-SHA2-128S", "SLH-DSA-SHA2-128s"),
++    SLHDSA_SHAKE_128S(Constants.XMLDSIG_MORE_2026 + "slh-dsa-shake-128s", Constants.SHA512_DIGEST, "SLH-DSA-SHAKE-128S", "SLH-DSA-SHAKE-128s"),
++    SLHDSA_SHA2_256S(Constants.XMLDSIG_MORE_2026 + "slh-dsa-sha2-256s", Constants.SHA512_DIGEST, "SLH-DSA-SHA2-256S", "SLH-DSA-SHA2-256s"),
++    SLHDSA_SHAKE_256S(Constants.XMLDSIG_MORE_2026 + "slh-dsa-shake-256s", Constants.SHA512_DIGEST, "SLH-DSA-SHAKE-256S", "SLH-DSA-SHAKE-256s"),
++    SLHDSA_SHAKE_256F(Constants.XMLDSIG_MORE_2026 + "slh-dsa-shake-256f", Constants.SHA512_DIGEST, "SLH-DSA-SHAKE-256F", "SLH-DSA-SHAKE-256f")
+     ;
++
++    /** Holder for constants referenced by enum constructors (enum constants are initialized before static fields). */
++    private static final class Constants {
++        static final String XMLDSIG_MORE_2026 = "http://www.w3.org/2026/08/xmldsig-more#";
++        static final String SHA512_DIGEST = "http://www.w3.org/2001/04/xmlenc#sha512";
++    }
+     private final String xmlSignatureMethod;
+     private final String xmlSignatureDigestMethod;
+     private final String javaSignatureAlgorithm;
++    private final String keyAlgorithm;
+ 
+     private static final Map<String, SignatureAlgorithm> signatureMethodMap = new HashMap<>();
+     private static final Map<String, SignatureAlgorithm> signatureDigestMethodMap = new HashMap<>();
+@@ -47,6 +65,11 @@ public enum SignatureAlgorithm {
+         signatureMethodMap.put(RSA_SHA512.getXmlSignatureMethod(), RSA_SHA512);
+         signatureMethodMap.put(RSA_SHA512_MGF1.getXmlSignatureMethod(), RSA_SHA512_MGF1);
+         signatureMethodMap.put(DSA_SHA1.getXmlSignatureMethod(), DSA_SHA1);
++        for (SignatureAlgorithm algorithm : values()) {
++            if (algorithm.isPostQuantum()) {
++                signatureMethodMap.put(algorithm.getXmlSignatureMethod(), algorithm);
++            }
++        }
+ 
+         signatureDigestMethodMap.put(RSA_SHA1.getXmlSignatureDigestMethod(), RSA_SHA1);
+         signatureDigestMethodMap.put(RSA_SHA256.getXmlSignatureDigestMethod(), RSA_SHA256);
+@@ -65,9 +88,30 @@ public enum SignatureAlgorithm {
+     }
+ 
+     SignatureAlgorithm(String xmlSignatureMethod, String xmlSignatureDigestMethod, String javaSignatureAlgorithm) {
++        this(xmlSignatureMethod, xmlSignatureDigestMethod, javaSignatureAlgorithm, null);
++    }
++
++    SignatureAlgorithm(String xmlSignatureMethod, String xmlSignatureDigestMethod, String javaSignatureAlgorithm, String keyAlgorithm) {
+         this.xmlSignatureMethod = xmlSignatureMethod;
+         this.xmlSignatureDigestMethod = xmlSignatureDigestMethod;
+         this.javaSignatureAlgorithm = javaSignatureAlgorithm;
++        this.keyAlgorithm = keyAlgorithm;
++    }
++
++    /**
++     * @return {@code true} for ML-DSA and SLH-DSA signature methods, which are processed with the Apache Santuario
++     * native API because the JSR-105 implementation only accepts the signature methods it knows.
++     */
++    public boolean isPostQuantum() {
++        return keyAlgorithm != null;
++    }
++
++    /**
++     * @return the realm key algorithm (JOSE name) used to sign with this method, {@code null} for the RSA and DSA
++     * methods, which keep using the active RSA realm key
++     */
++    public String getKeyAlgorithm() {
++        return keyAlgorithm;
+     }
+ 
+     public String getXmlSignatureMethod() {
+diff --git a/saml-core/src/main/java/org/keycloak/saml/processing/core/util/PostQuantumXMLSignature.java b/saml-core/src/main/java/org/keycloak/saml/processing/core/util/PostQuantumXMLSignature.java
+new file mode 100644
+index 00000000..c2ad5c9d
+--- /dev/null
++++ b/saml-core/src/main/java/org/keycloak/saml/processing/core/util/PostQuantumXMLSignature.java
+@@ -0,0 +1,424 @@
++/*
++ * Copyright 2026 Red Hat, Inc. and/or its affiliates
++ * and other contributors as indicated by the @author tags.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.keycloak.saml.processing.core.util;
++
++import java.security.Key;
++import java.security.KeyManagementException;
++import java.security.NoSuchAlgorithmException;
++import java.security.PrivateKey;
++import java.security.Provider;
++import java.security.PublicKey;
++import java.security.SecureRandom;
++import java.security.Signature;
++import java.security.SignatureException;
++import java.security.cert.X509Certificate;
++import java.security.spec.AlgorithmParameterSpec;
++import java.util.Set;
++
++import javax.xml.crypto.MarshalException;
++import javax.xml.crypto.dsig.keyinfo.KeyInfo;
++
++import org.keycloak.rotation.KeyLocator;
++import org.keycloak.saml.SignatureAlgorithm;
++
++import org.apache.xml.security.Init;
++import org.apache.xml.security.algorithms.SignatureAlgorithmSpi;
++import org.apache.xml.security.exceptions.AlgorithmAlreadyRegisteredException;
++import org.apache.xml.security.signature.Reference;
++import org.apache.xml.security.signature.SignedInfo;
++import org.apache.xml.security.signature.XMLSignature;
++import org.apache.xml.security.signature.XMLSignatureException;
++import org.apache.xml.security.transforms.Transforms;
++import org.apache.xml.security.utils.Constants;
++import org.apache.xml.security.utils.ElementProxy;
++import org.jboss.logging.Logger;
++import org.w3c.dom.Document;
++import org.w3c.dom.Element;
++import org.w3c.dom.Node;
++import org.w3c.dom.NodeList;
++
++/**
++ * XML signatures with post-quantum signature methods (ML-DSA, SLH-DSA).
++ * <p>
++ * The JSR-105 implementation used by {@link XMLSignatureUtil} rejects unknown {@code SignatureMethod} URIs while
++ * unmarshalling, so these methods go through the Apache Santuario native API, where algorithms can be registered.
++ * The produced structure matches the JSR-105 path: one reference with the enveloped-signature and exclusive
++ * canonicalization transforms, a {@code KeyName} and optionally the {@code X509Data} of the signing certificate.
++ * Validation keeps the JSR-105 semantics of {@link XMLSignatureUtil#validateSingleNode}: the key designated by
++ * {@code KeyInfo} is authoritative when found, otherwise every key of the locator is tried, and only elements
++ * referenced by a valid signature are reported as signed.
++ */
++public final class PostQuantumXMLSignature {
++
++    private static final Logger logger = Logger.getLogger(PostQuantumXMLSignature.class);
++
++    private static final String DSIG_PREFIX = "dsig";
++
++    private static volatile boolean initialized;
++
++    private PostQuantumXMLSignature() {
++    }
++
++    /**
++     * @return {@code true} if the {@code ds:Signature} element uses a post-quantum signature method
++     */
++    public static boolean isPostQuantum(Node signatureNode) {
++        SignatureAlgorithm algorithm = SignatureAlgorithm.getFromXmlMethod(signatureMethodUri(signatureNode));
++        return algorithm != null && algorithm.isPostQuantum();
++    }
++
++    public static boolean isPostQuantum(String signatureMethodUri) {
++        SignatureAlgorithm algorithm = SignatureAlgorithm.getFromXmlMethod(signatureMethodUri);
++        return algorithm != null && algorithm.isPostQuantum();
++    }
++
++    private static String signatureMethodUri(Node signatureNode) {
++        if (!(signatureNode instanceof Element)) {
++            return null;
++        }
++        Element signedInfo = firstChild((Element) signatureNode, "SignedInfo");
++        Element method = signedInfo == null ? null : firstChild(signedInfo, "SignatureMethod");
++        return method == null ? null : method.getAttribute("Algorithm");
++    }
++
++    private static Element firstChild(Element parent, String localName) {
++        for (Node n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
++            if (n instanceof Element && Constants.SignatureSpecNS.equals(n.getNamespaceURI()) && localName.equals(n.getLocalName())) {
++                return (Element) n;
++            }
++        }
++        return null;
++    }
++
++    static synchronized void init() {
++        if (initialized) {
++            return;
++        }
++        Init.init();
++        try {
++            ElementProxy.setDefaultPrefix(Constants.SignatureSpecNS, DSIG_PREFIX);
++        } catch (org.apache.xml.security.exceptions.XMLSecurityException e) {
++            throw new IllegalStateException(e);
++        }
++        register(SignatureAlgorithm.MLDSA_44, MlDsa44.class);
++        register(SignatureAlgorithm.MLDSA_65, MlDsa65.class);
++        register(SignatureAlgorithm.MLDSA_87, MlDsa87.class);
++        register(SignatureAlgorithm.SLHDSA_SHA2_128S, SlhDsaSha2128s.class);
++        register(SignatureAlgorithm.SLHDSA_SHAKE_128S, SlhDsaShake128s.class);
++        register(SignatureAlgorithm.SLHDSA_SHA2_256S, SlhDsaSha2256s.class);
++        register(SignatureAlgorithm.SLHDSA_SHAKE_256S, SlhDsaShake256s.class);
++        register(SignatureAlgorithm.SLHDSA_SHAKE_256F, SlhDsaShake256f.class);
++        initialized = true;
++    }
++
++    private static void register(SignatureAlgorithm algorithm, Class<? extends SignatureAlgorithmSpi> spi) {
++        try {
++            org.apache.xml.security.algorithms.SignatureAlgorithm.register(algorithm.getXmlSignatureMethod(), spi);
++        } catch (AlgorithmAlreadyRegisteredException e) {
++            logger.debugf("XML signature method %s already registered", algorithm.getXmlSignatureMethod());
++        } catch (Exception e) {
++            throw new IllegalStateException("Cannot register XML signature method " + algorithm.getXmlSignatureMethod(), e);
++        }
++    }
++
++    /**
++     * Creates an enveloped signature of {@code referenceURI} and inserts it in {@code parent} before {@code nextSibling}.
++     */
++    public static void sign(Node parent, Node nextSibling, PrivateKey signingKey, String digestMethod, String signatureMethod,
++                            String referenceURI, String keyName, X509Certificate certificate, String canonicalizationMethod) throws XMLSignatureException {
++        if (!isPostQuantum(signatureMethod)) {
++            throw new IllegalArgumentException("Not a post-quantum signature method: " + signatureMethod);
++        }
++        init();
++        Document doc = parent instanceof Document ? (Document) parent : parent.getOwnerDocument();
++        try {
++            registerIdAttribute(doc, referenceURI);
++            XMLSignature signature = new XMLSignature(doc, null, signatureMethod, canonicalizationMethod);
++            parent.insertBefore(signature.getElement(), nextSibling);
++
++            Transforms transforms = new Transforms(doc);
++            transforms.addTransform(Transforms.TRANSFORM_ENVELOPED_SIGNATURE);
++            transforms.addTransform(Transforms.TRANSFORM_C14N_EXCL_OMIT_COMMENTS);
++            signature.addDocument(referenceURI, transforms, digestMethod);
++
++            if (keyName != null) {
++                signature.getKeyInfo().addKeyName(keyName);
++            }
++            if (certificate != null) {
++                signature.addKeyInfo(certificate);
++            }
++            signature.sign(signingKey);
++        } catch (XMLSignatureException e) {
++            throw e;
++        } catch (Exception e) {
++            throw new XMLSignatureException(e);
++        }
++    }
++
++    /**
++     * Validates a post-quantum {@code ds:Signature} element.
++     *
++     * @param signedNodes receives the elements referenced by the signature when it is valid
++     */
++    public static boolean validate(Element signatureElement, KeyLocator locator, Set<Node> signedNodes) {
++        init();
++        Key hinted = null;
++        boolean hintResolved = false;
++        Element keyInfoElement = firstChild(signatureElement, "KeyInfo");
++        if (keyInfoElement != null) {
++            try {
++                KeyInfo keyInfo = XMLSignatureUtil.createKeyInfo(keyInfoElement);
++                hinted = locator.getKey(keyInfo);
++                hintResolved = hinted != null;
++            } catch (MarshalException | KeyManagementException | RuntimeException e) {
++                logger.debugf("Could not resolve ds:KeyInfo: %s", e.toString());
++            }
++        }
++
++        if (hintResolved) {
++            // Same rule as the JSR-105 path: a located key that does not verify the signature is a failure.
++            return validateWithKey(signatureElement, hinted, signedNodes);
++        }
++
++        logger.trace("Trying all available keys to validate the post-quantum XML signature.");
++        for (Key key : locator) {
++            if (validateWithKey(signatureElement, key, signedNodes)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean validateWithKey(Element signatureElement, Key key, Set<Node> signedNodes) {
++        if (!(key instanceof PublicKey)) {
++            return false;
++        }
++        try {
++            // Secure validation limits transforms, references and algorithms (Santuario secure validation mode).
++            XMLSignature signature = new XMLSignature(signatureElement, null, true);
++            SignedInfo signedInfo = signature.getSignedInfo();
++            if (!isPostQuantum(signedInfo.getSignatureMethodURI())) {
++                return false;
++            }
++            Document doc = signatureElement.getOwnerDocument();
++            for (int i = 0; i < signedInfo.getLength(); i++) {
++                registerIdAttribute(doc, signedInfo.item(i).getURI());
++            }
++            if (!signature.checkSignatureValue((PublicKey) key)) {
++                return false;
++            }
++            for (int i = 0; i < signedInfo.getLength(); i++) {
++                Element referenced = referencedElement(doc, signedInfo.item(i));
++                if (referenced != null) {
++                    signedNodes.add(referenced);
++                }
++            }
++            return true;
++        } catch (Exception e) {
++            logger.debugf("Post-quantum XML signature verification failed: %s", e.toString());
++            return false;
++        }
++    }
++
++    private static Element referencedElement(Document doc, Reference reference) {
++        String uri = reference.getURI();
++        if (uri == null || uri.isEmpty()) {
++            return doc.getDocumentElement();
++        }
++        if (uri.startsWith("#")) {
++            return doc.getElementById(uri.substring(1));
++        }
++        return null;
++    }
++
++    /**
++     * Declares the SAML "ID" attribute of the element referenced by a same-document URI as an XML ID so that the
++     * reference can be dereferenced. Fails when the identifier is ambiguous, which would allow signature wrapping.
++     */
++    private static void registerIdAttribute(Document doc, String referenceURI) throws XMLSignatureException {
++        if (referenceURI == null || !referenceURI.startsWith("#")) {
++            return;
++        }
++        String id = referenceURI.substring(1);
++        Element match = null;
++        NodeList all = doc.getElementsByTagNameNS("*", "*");
++        for (int i = 0; i < all.getLength(); i++) {
++            Element e = (Element) all.item(i);
++            if (e.hasAttributeNS(null, "ID") && id.equals(e.getAttributeNS(null, "ID"))) {
++                if (match != null) {
++                    throw new XMLSignatureException("empty", new Object[] { "Duplicate ID " + id });
++                }
++                match = e;
++            }
++        }
++        if (match != null) {
++            match.setIdAttributeNS(null, "ID", true);
++        }
++    }
++
++    /**
++     * Santuario signature engine backed by a JCA {@link Signature} (pure ML-DSA / SLH-DSA, empty context).
++     */
++    public abstract static class PostQuantumSignatureSpi extends SignatureAlgorithmSpi {
++
++        private final Signature signature;
++
++        protected PostQuantumSignatureSpi(String jcaName, Provider provider) throws XMLSignatureException {
++            try {
++                this.signature = provider == null ? Signature.getInstance(jcaName) : Signature.getInstance(jcaName, provider);
++            } catch (NoSuchAlgorithmException e) {
++                throw new XMLSignatureException(e);
++            }
++        }
++
++        @Override
++        protected String engineGetJCEAlgorithmString() {
++            return signature.getAlgorithm();
++        }
++
++        @Override
++        protected String engineGetJCEProviderName() {
++            return signature.getProvider() == null ? null : signature.getProvider().getName();
++        }
++
++        @Override
++        protected void engineUpdate(byte[] input) throws XMLSignatureException {
++            try {
++                signature.update(input);
++            } catch (SignatureException e) {
++                throw new XMLSignatureException(e);
++            }
++        }
++
++        @Override
++        protected void engineUpdate(byte input) throws XMLSignatureException {
++            try {
++                signature.update(input);
++            } catch (SignatureException e) {
++                throw new XMLSignatureException(e);
++            }
++        }
++
++        @Override
++        protected void engineUpdate(byte[] buf, int offset, int len) throws XMLSignatureException {
++            try {
++                signature.update(buf, offset, len);
++            } catch (SignatureException e) {
++                throw new XMLSignatureException(e);
++            }
++        }
++
++        @Override
++        protected void engineInitSign(Key signingKey) throws XMLSignatureException {
++            engineInitSign(signingKey, (SecureRandom) null);
++        }
++
++        @Override
++        protected void engineInitSign(Key signingKey, SecureRandom secureRandom) throws XMLSignatureException {
++            engineInitSign(signingKey, secureRandom, signature);
++        }
++
++        @Override
++        protected void engineInitSign(Key signingKey, AlgorithmParameterSpec algorithmParameterSpec) throws XMLSignatureException {
++            if (algorithmParameterSpec != null) {
++                throw new XMLSignatureException("empty", new Object[] { "Parameters are not supported" });
++            }
++            engineInitSign(signingKey);
++        }
++
++        @Override
++        protected byte[] engineSign() throws XMLSignatureException {
++            try {
++                return signature.sign();
++            } catch (SignatureException e) {
++                throw new XMLSignatureException(e);
++            }
++        }
++
++        @Override
++        protected void engineInitVerify(Key verificationKey) throws XMLSignatureException {
++            engineInitVerify(verificationKey, signature);
++        }
++
++        @Override
++        protected boolean engineVerify(byte[] signatureValue) throws XMLSignatureException {
++            try {
++                return signature.verify(signatureValue);
++            } catch (SignatureException e) {
++                throw new XMLSignatureException(e);
++            }
++        }
++
++        @Override
++        protected void engineSetParameter(AlgorithmParameterSpec params) throws XMLSignatureException {
++            throw new XMLSignatureException("empty", new Object[] { "Parameters are not supported" });
++        }
++
++        @Override
++        protected void engineSetHMACOutputLength(int hmacOutputLength) throws XMLSignatureException {
++            throw new XMLSignatureException("empty", new Object[] { "HMAC output length is not supported" });
++        }
++    }
++
++    public static final class MlDsa44 extends PostQuantumSignatureSpi {
++        public MlDsa44() throws XMLSignatureException { this(null); }
++        public MlDsa44(Provider p) throws XMLSignatureException { super(SignatureAlgorithm.MLDSA_44.getJavaSignatureAlgorithm(), p); }
++        @Override protected String engineGetURI() { return SignatureAlgorithm.MLDSA_44.getXmlSignatureMethod(); }
++    }
++
++    public static final class MlDsa65 extends PostQuantumSignatureSpi {
++        public MlDsa65() throws XMLSignatureException { this(null); }
++        public MlDsa65(Provider p) throws XMLSignatureException { super(SignatureAlgorithm.MLDSA_65.getJavaSignatureAlgorithm(), p); }
++        @Override protected String engineGetURI() { return SignatureAlgorithm.MLDSA_65.getXmlSignatureMethod(); }
++    }
++
++    public static final class MlDsa87 extends PostQuantumSignatureSpi {
++        public MlDsa87() throws XMLSignatureException { this(null); }
++        public MlDsa87(Provider p) throws XMLSignatureException { super(SignatureAlgorithm.MLDSA_87.getJavaSignatureAlgorithm(), p); }
++        @Override protected String engineGetURI() { return SignatureAlgorithm.MLDSA_87.getXmlSignatureMethod(); }
++    }
++
++    public static final class SlhDsaSha2128s extends PostQuantumSignatureSpi {
++        public SlhDsaSha2128s() throws XMLSignatureException { this(null); }
++        public SlhDsaSha2128s(Provider p) throws XMLSignatureException { super(SignatureAlgorithm.SLHDSA_SHA2_128S.getJavaSignatureAlgorithm(), p); }
++        @Override protected String engineGetURI() { return SignatureAlgorithm.SLHDSA_SHA2_128S.getXmlSignatureMethod(); }
++    }
++
++    public static final class SlhDsaShake128s extends PostQuantumSignatureSpi {
++        public SlhDsaShake128s() throws XMLSignatureException { this(null); }
++        public SlhDsaShake128s(Provider p) throws XMLSignatureException { super(SignatureAlgorithm.SLHDSA_SHAKE_128S.getJavaSignatureAlgorithm(), p); }
++        @Override protected String engineGetURI() { return SignatureAlgorithm.SLHDSA_SHAKE_128S.getXmlSignatureMethod(); }
++    }
++
++    public static final class SlhDsaSha2256s extends PostQuantumSignatureSpi {
++        public SlhDsaSha2256s() throws XMLSignatureException { this(null); }
++        public SlhDsaSha2256s(Provider p) throws XMLSignatureException { super(SignatureAlgorithm.SLHDSA_SHA2_256S.getJavaSignatureAlgorithm(), p); }
++        @Override protected String engineGetURI() { return SignatureAlgorithm.SLHDSA_SHA2_256S.getXmlSignatureMethod(); }
++    }
++
++    public static final class SlhDsaShake256s extends PostQuantumSignatureSpi {
++        public SlhDsaShake256s() throws XMLSignatureException { this(null); }
++        public SlhDsaShake256s(Provider p) throws XMLSignatureException { super(SignatureAlgorithm.SLHDSA_SHAKE_256S.getJavaSignatureAlgorithm(), p); }
++        @Override protected String engineGetURI() { return SignatureAlgorithm.SLHDSA_SHAKE_256S.getXmlSignatureMethod(); }
++    }
++
++    public static final class SlhDsaShake256f extends PostQuantumSignatureSpi {
++        public SlhDsaShake256f() throws XMLSignatureException { this(null); }
++        public SlhDsaShake256f(Provider p) throws XMLSignatureException { super(SignatureAlgorithm.SLHDSA_SHAKE_256F.getJavaSignatureAlgorithm(), p); }
++        @Override protected String engineGetURI() { return SignatureAlgorithm.SLHDSA_SHAKE_256F.getXmlSignatureMethod(); }
++    }
++}
+diff --git a/saml-core/src/main/java/org/keycloak/saml/processing/core/util/XMLSignatureUtil.java b/saml-core/src/main/java/org/keycloak/saml/processing/core/util/XMLSignatureUtil.java
+index 20677b99..4d065c03 100755
+--- a/saml-core/src/main/java/org/keycloak/saml/processing/core/util/XMLSignatureUtil.java
++++ b/saml-core/src/main/java/org/keycloak/saml/processing/core/util/XMLSignatureUtil.java
+@@ -535,6 +535,9 @@ public class XMLSignatureUtil {
+     }
+ 
+     public static boolean validateSingleNode(Node signatureNode, final KeyLocator locator, Set<Node> signedNodes) throws MarshalException, XMLSignatureException {
++        if (PostQuantumXMLSignature.isPostQuantum(signatureNode)) {
++            return PostQuantumXMLSignature.validate((Element) signatureNode, locator, signedNodes);
++        }
+         KeySelectorUtilizingKeyNameHint sel = new KeySelectorUtilizingKeyNameHint(locator);
+         try {
+             if (validateUsingKeySelector(signatureNode, sel, signedNodes)) {
+@@ -774,6 +777,22 @@ public class XMLSignatureUtil {
+     private static void signImpl(DOMSignContext dsc, String digestMethod, String signatureMethod, String referenceURI, String keyName, PublicKey publicKey,
+                                  X509Certificate x509Certificate, String canonicalizationMethodType)
+             throws GeneralSecurityException, MarshalException, XMLSignatureException {
++        if (PostQuantumXMLSignature.isPostQuantum(signatureMethod)) {
++            PrivateKey signingKey;
++            try {
++                signingKey = (PrivateKey) dsc.getKeySelector().select(null, null, null, dsc).getKey();
++            } catch (javax.xml.crypto.KeySelectorException e) {
++                throw new XMLSignatureException(e);
++            }
++            X509Certificate certificate = includeKeyInfoInSignature ? x509Certificate : null;
++            try {
++                PostQuantumXMLSignature.sign(dsc.getParent(), dsc.getNextSibling(), signingKey, digestMethod, signatureMethod,
++                        referenceURI, keyName, certificate, canonicalizationMethodType);
++            } catch (org.apache.xml.security.signature.XMLSignatureException e) {
++                throw new XMLSignatureException(e);
++            }
++            return;
++        }
+         dsc.setDefaultNamespacePrefix("dsig");
+ 
+         DigestMethod digestMethodObj = fac.newDigestMethod(digestMethod, null);
+diff --git a/saml-core/src/test/java/org/keycloak/saml/processing/core/util/PostQuantumXMLSignatureTest.java b/saml-core/src/test/java/org/keycloak/saml/processing/core/util/PostQuantumXMLSignatureTest.java
+new file mode 100644
+index 00000000..d44dadd7
+--- /dev/null
++++ b/saml-core/src/test/java/org/keycloak/saml/processing/core/util/PostQuantumXMLSignatureTest.java
+@@ -0,0 +1,155 @@
++/*
++ * Copyright 2026 Red Hat, Inc. and/or its affiliates
++ * and other contributors as indicated by the @author tags.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.keycloak.saml.processing.core.util;
++
++import java.io.ByteArrayInputStream;
++import java.nio.charset.StandardCharsets;
++import java.security.KeyPair;
++import java.security.KeyPairGenerator;
++import java.security.Signature;
++import java.util.Arrays;
++import java.util.Collection;
++
++import javax.xml.parsers.DocumentBuilderFactory;
++
++import org.keycloak.common.crypto.CryptoIntegration;
++import org.keycloak.rotation.HardcodedKeyLocator;
++import org.keycloak.saml.SignatureAlgorithm;
++import org.keycloak.saml.common.util.DocumentUtil;
++
++import org.junit.Assert;
++import org.junit.Assume;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.junit.runners.Parameterized;
++import org.w3c.dom.Document;
++import org.w3c.dom.Element;
++
++/**
++ * Enveloped XML signatures with the experimental post-quantum signature methods.
++ */
++@RunWith(Parameterized.class)
++public class PostQuantumXMLSignatureTest {
++
++    private static final String C14N = "http://www.w3.org/2001/10/xml-exc-c14n#";
++    private static final String RESPONSE = "<samlp:Response xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" "
++            + "xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"resp-1\" Version=\"2.0\">"
++            + "<saml:Issuer>https://idp.example.test</saml:Issuer>"
++            + "<saml:Assertion ID=\"assertion-1\" Version=\"2.0\"><saml:Subject><saml:NameID>alice</saml:NameID></saml:Subject></saml:Assertion>"
++            + "</samlp:Response>";
++
++    @Parameterized.Parameters(name = "{0}")
++    public static Collection<Object[]> algorithms() {
++        return Arrays.asList(new Object[][] {
++                { SignatureAlgorithm.MLDSA_44 }, { SignatureAlgorithm.MLDSA_65 }, { SignatureAlgorithm.MLDSA_87 },
++                { SignatureAlgorithm.SLHDSA_SHA2_128S }, { SignatureAlgorithm.SLHDSA_SHAKE_128S },
++        });
++    }
++
++    private final SignatureAlgorithm algorithm;
++
++    public PostQuantumXMLSignatureTest(SignatureAlgorithm algorithm) {
++        this.algorithm = algorithm;
++    }
++
++    @BeforeClass
++    public static void initCrypto() {
++        CryptoIntegration.init(PostQuantumXMLSignatureTest.class.getClassLoader());
++    }
++
++    private KeyPair keyPair() throws Exception {
++        try {
++            Signature.getInstance(algorithm.getJavaSignatureAlgorithm());
++        } catch (Exception e) {
++            Assume.assumeNoException(e);
++        }
++        return KeyPairGenerator.getInstance(algorithm.getJavaSignatureAlgorithm()).generateKeyPair();
++    }
++
++    private static Document parse(String xml) throws Exception {
++        DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
++        f.setNamespaceAware(true);
++        return f.newDocumentBuilder().parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
++    }
++
++    private Document signedResponse(KeyPair keyPair) throws Exception {
++        Document doc = parse(RESPONSE);
++        XMLSignatureUtil.sign(doc, "kid-1", keyPair, algorithm.getXmlSignatureDigestMethod(), algorithm.getXmlSignatureMethod(), "#resp-1", C14N);
++        return doc;
++    }
++
++    @Test
++    public void signsAndValidates() throws Exception {
++        KeyPair keyPair = keyPair();
++        Document doc = signedResponse(keyPair);
++        String xml = DocumentUtil.asString(doc);
++        Assert.assertTrue(xml, xml.contains("<dsig:SignatureMethod Algorithm=\"" + algorithm.getXmlSignatureMethod() + "\""));
++        Assert.assertTrue(xml, xml.contains("<dsig:KeyName>kid-1</dsig:KeyName>"));
++
++        Document reparsed = parse(xml);
++        Assert.assertTrue(XMLSignatureUtil.validate(reparsed, new HardcodedKeyLocator(keyPair.getPublic())));
++    }
++
++    @Test
++    public void rejectsModifiedContent() throws Exception {
++        KeyPair keyPair = keyPair();
++        String xml = DocumentUtil.asString(signedResponse(keyPair)).replace(">alice<", ">mallory<");
++        Assert.assertFalse(XMLSignatureUtil.validate(parse(xml), new HardcodedKeyLocator(keyPair.getPublic())));
++    }
++
++    @Test
++    public void rejectsOtherKey() throws Exception {
++        KeyPair keyPair = keyPair();
++        KeyPair other = keyPair();
++        Document doc = parse(DocumentUtil.asString(signedResponse(keyPair)));
++        Assert.assertFalse(XMLSignatureUtil.validate(doc, new HardcodedKeyLocator(other.getPublic())));
++    }
++
++    @Test
++    public void rejectsWrappedAssertion() throws Exception {
++        KeyPair keyPair = keyPair();
++        Document doc = parse(DocumentUtil.asString(signedResponse(keyPair)));
++        // Signature wrapping: a second element carrying the signed ID makes the reference ambiguous.
++        Element evil = doc.createElementNS("urn:oasis:names:tc:SAML:2.0:assertion", "saml:Assertion");
++        evil.setAttribute("ID", "resp-1");
++        doc.getDocumentElement().appendChild(evil);
++        Assert.assertFalse(XMLSignatureUtil.validate(doc, new HardcodedKeyLocator(keyPair.getPublic())));
++    }
++
++    @Test
++    public void redirectBindingSignatureUsesJcaName() throws Exception {
++        KeyPair keyPair = keyPair();
++        Signature signer = algorithm.createSignature();
++        signer.initSign(keyPair.getPrivate());
++        signer.update("SAMLRequest=abc&SigAlg=x".getBytes(StandardCharsets.UTF_8));
++        byte[] sig = signer.sign();
++        Signature verifier = SignatureAlgorithm.getFromXmlMethod(algorithm.getXmlSignatureMethod()).createSignature();
++        verifier.initVerify(keyPair.getPublic());
++        verifier.update("SAMLRequest=abc&SigAlg=x".getBytes(StandardCharsets.UTF_8));
++        Assert.assertTrue(verifier.verify(sig));
++    }
++
++    @Test
++    public void enumMetadata() {
++        Assert.assertTrue(algorithm.isPostQuantum());
++        Assert.assertNotNull(algorithm.getKeyAlgorithm());
++        Assert.assertFalse(SignatureAlgorithm.RSA_SHA256.isPostQuantum());
++        Assert.assertNull(SignatureAlgorithm.RSA_SHA256.getKeyAlgorithm());
++        Assert.assertSame(algorithm, SignatureAlgorithm.getFromXmlMethod(algorithm.getXmlSignatureMethod()));
++    }
++}
+diff --git a/services/src/main/java/org/keycloak/protocol/saml/SamlProtocol.java b/services/src/main/java/org/keycloak/protocol/saml/SamlProtocol.java
+index 30e72571..b94c91a7 100755
+--- a/services/src/main/java/org/keycloak/protocol/saml/SamlProtocol.java
++++ b/services/src/main/java/org/keycloak/protocol/saml/SamlProtocol.java
+@@ -44,8 +44,6 @@ import org.keycloak.broker.saml.SAMLDataMarshaller;
+ import org.keycloak.common.VerificationException;
+ import org.keycloak.common.util.KeycloakUriBuilder;
+ import org.keycloak.connections.httpclient.HttpClientProvider;
+-import org.keycloak.crypto.Algorithm;
+-import org.keycloak.crypto.KeyUse;
+ import org.keycloak.crypto.KeyWrapper;
+ import org.keycloak.dom.saml.v2.SAML2Object;
+ import org.keycloak.dom.saml.v2.assertion.AssertionType;
+@@ -291,7 +289,7 @@ public class SamlProtocol implements LoginProtocol {
+                 .statusMessage(samlError.errorDescription());
+         KeyManager keyManager = session.keys();
+         if (samlClient.requiresRealmSignature()) {
+-            KeyManager.ActiveRsaKey keys = keyManager.getActiveRsaKey(realm);
++            KeyManager.ActiveRsaKey keys = SamlSigningKeys.active(session, realm, samlClient.getSignatureAlgorithm());
+             String keyName = samlClient.getXmlSigKeyInfoKeyNameTransformer().getKeyName(keys.getKid(), keys.getCertificate());
+             String canonicalization = samlClient.getCanonicalizationMethod();
+             if (canonicalization != null) {
+@@ -542,7 +540,7 @@ public class SamlProtocol implements LoginProtocol {
+         Document samlDocument = null;
+         ResponseType samlModel = null;
+         KeyManager keyManager = session.keys();
+-        KeyWrapper keyPair = keyManager.getActiveKey(realm, KeyUse.SIG, Algorithm.RS256);
++        KeyWrapper keyPair = SamlSigningKeys.activeKey(session, realm, samlClient.getSignatureAlgorithm());
+         boolean postBinding = isPostBinding(authSession);
+         String keyName = samlClient.getXmlSigKeyInfoKeyNameTransformer().getKeyName(keyPair.getKid(), keyPair.getCertificate());
+         String nameId = getSAMLNameId(samlNameIdMappers, nameIdFormat, session, userSession, clientSession);
+@@ -725,7 +723,7 @@ public class SamlProtocol implements LoginProtocol {
+             NodeGenerator[] extensions = new NodeGenerator[]{};
+             if (!SAML_POST_BINDING.equals(logoutBindingType)) {
+                 if (samlClient.requiresRealmSignature() && samlClient.addExtensionsElementWithKeyInfo()) {
+-                    KeyManager.ActiveRsaKey keys = session.keys().getActiveRsaKey(realm);
++                    KeyManager.ActiveRsaKey keys = SamlSigningKeys.active(session, realm, samlClient.getSignatureAlgorithm());
+                     String keyName = samlClient.getXmlSigKeyInfoKeyNameTransformer().getKeyName(keys.getKid(), keys.getCertificate());
+                     extensions = new NodeGenerator[]{new KeycloakKeySamlExtensionGenerator(keyName)};
+                 }
+@@ -776,7 +774,7 @@ public class SamlProtocol implements LoginProtocol {
+             if (canonicalization != null) {
+                 binding.canonicalizationMethod(canonicalization);
+             }
+-            KeyManager.ActiveRsaKey keys = session.keys().getActiveRsaKey(realm);
++            KeyManager.ActiveRsaKey keys = SamlSigningKeys.active(session, realm, algorithm);
+             XmlKeyInfoKeyNameTransformer transformer = XmlKeyInfoKeyNameTransformer.from(
+                     userSession.getNote(SAML_SERVER_SIGNATURE_KEYINFO_KEY_NAME_TRANSFORMER),
+                     SamlClient.DEFAULT_XML_KEY_INFO_KEY_NAME_TRANSFORMER);
+@@ -968,7 +966,7 @@ public class SamlProtocol implements LoginProtocol {
+     private JaxrsSAML2BindingBuilder createBindingBuilder(SamlClient samlClient, boolean skipRealmSignature) {
+         JaxrsSAML2BindingBuilder binding = new JaxrsSAML2BindingBuilder(session);
+         if (!skipRealmSignature && samlClient.requiresRealmSignature()) {
+-            KeyManager.ActiveRsaKey keys = session.keys().getActiveRsaKey(realm);
++            KeyManager.ActiveRsaKey keys = SamlSigningKeys.active(session, realm, samlClient.getSignatureAlgorithm());
+             String keyName = samlClient.getXmlSigKeyInfoKeyNameTransformer().getKeyName(keys.getKid(), keys.getCertificate());
+             binding.signatureAlgorithm(samlClient.getSignatureAlgorithm()).signWith(keyName, keys.getPrivateKey(), keys.getPublicKey(), keys.getCertificate()).signDocument();
+         }
+diff --git a/services/src/main/java/org/keycloak/protocol/saml/SamlService.java b/services/src/main/java/org/keycloak/protocol/saml/SamlService.java
+index 00f9dcd1..352eaf02 100755
+--- a/services/src/main/java/org/keycloak/protocol/saml/SamlService.java
++++ b/services/src/main/java/org/keycloak/protocol/saml/SamlService.java
+@@ -55,7 +55,6 @@ import org.keycloak.common.Profile;
+ import org.keycloak.common.VerificationException;
+ import org.keycloak.common.util.PemUtils;
+ import org.keycloak.connections.httpclient.HttpClientProvider;
+-import org.keycloak.crypto.Algorithm;
+ import org.keycloak.crypto.KeyStatus;
+ import org.keycloak.crypto.KeyUse;
+ import org.keycloak.crypto.KeyWrapper;
+@@ -423,7 +422,7 @@ public class SamlService extends AuthorizationEndpointBase {
+                 SamlClient samlClient = new SamlClient(client);
+                 if (samlClient.requiresRealmSignature()) {
+                     KeyManager keyManager = session.keys();
+-                    KeyManager.ActiveRsaKey keys = keyManager.getActiveRsaKey(realm);
++                    KeyManager.ActiveRsaKey keys = SamlSigningKeys.active(session, realm, samlClient.getSignatureAlgorithm());
+                     String keyName = samlClient.getXmlSigKeyInfoKeyNameTransformer().getKeyName(keys.getKid(), keys.getCertificate());
+                     String canonicalization = samlClient.getCanonicalizationMethod();
+                     if (canonicalization != null) {
+@@ -749,7 +748,7 @@ public class SamlService extends AuthorizationEndpointBase {
+             boolean postBinding = SamlProtocol.SAML_POST_BINDING.equals(logoutBinding);
+             if (samlClient.requiresRealmSignature()) {
+                 SignatureAlgorithm algorithm = samlClient.getSignatureAlgorithm();
+-                KeyManager.ActiveRsaKey keys = session.keys().getActiveRsaKey(realm);
++                KeyManager.ActiveRsaKey keys = SamlSigningKeys.active(session, realm, algorithm);
+                 binding.signatureAlgorithm(algorithm).signWith(keys.getKid(), keys.getPrivateKey(), keys.getPublicKey(), keys.getCertificate()).signDocument();
+                 if (! postBinding && samlClient.addExtensionsElementWithKeyInfo()) {    // Only include extension if REDIRECT binding and signing whole SAML protocol message
+                     builder.addExtension(new KeycloakKeySamlExtensionGenerator(keys.getKid()));
+@@ -1042,7 +1041,7 @@ public class SamlService extends AuthorizationEndpointBase {
+ 
+     public static String getIDPMetadataDescriptor(UriInfo uriInfo, KeycloakSession session, RealmModel realm) {
+         try {
+-            List<KeyWrapper> keys = session.keys().getKeysStream(realm, KeyUse.SIG, Algorithm.RS256)
++            List<KeyWrapper> keys = SamlSigningKeys.metadataKeys(session, realm).stream()
+                     .sorted(SamlService::compareKeys)
+                     .collect(Collectors.toList());
+             List<Element> signingKeys = keys.stream()
+@@ -1423,7 +1422,7 @@ public class SamlService extends AuthorizationEndpointBase {
+             // Sign document/assertion if necessary, necessary to do this here, as the "inResponseTo" can only be set at this point
+             if (samlClient.requiresRealmSignature() || samlClient.requiresAssertionSignature()) {
+                 KeyManager keyManager = session.keys();
+-                KeyManager.ActiveRsaKey keys = keyManager.getActiveRsaKey(realm);
++                KeyManager.ActiveRsaKey keys = SamlSigningKeys.active(session, realm, samlClient.getSignatureAlgorithm());
+                 String keyName = samlClient.getXmlSigKeyInfoKeyNameTransformer().getKeyName(keys.getKid(), keys.getCertificate());
+                 String canonicalization = samlClient.getCanonicalizationMethod();
+                 if (canonicalization != null) {
+diff --git a/services/src/main/java/org/keycloak/protocol/saml/SamlSigningKeys.java b/services/src/main/java/org/keycloak/protocol/saml/SamlSigningKeys.java
+new file mode 100644
+index 00000000..7ddb0f1b
+--- /dev/null
++++ b/services/src/main/java/org/keycloak/protocol/saml/SamlSigningKeys.java
+@@ -0,0 +1,70 @@
++/*
++ * Copyright 2026 Red Hat, Inc. and/or its affiliates
++ * and other contributors as indicated by the @author tags.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ * http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package org.keycloak.protocol.saml;
++
++import java.security.PrivateKey;
++import java.security.PublicKey;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.stream.Collectors;
++
++import org.keycloak.crypto.Algorithm;
++import org.keycloak.crypto.KeyUse;
++import org.keycloak.crypto.KeyWrapper;
++import org.keycloak.models.KeyManager;
++import org.keycloak.models.KeycloakSession;
++import org.keycloak.models.RealmModel;
++import org.keycloak.saml.SignatureAlgorithm;
++
++/**
++ * Selects the realm key used to sign SAML documents. RSA and DSA signature methods keep using the active RSA realm
++ * key; post-quantum methods (ML-DSA, SLH-DSA) use the active realm key of the matching algorithm.
++ */
++public final class SamlSigningKeys {
++
++    private SamlSigningKeys() {
++    }
++
++    public static KeyWrapper activeKey(KeycloakSession session, RealmModel realm, SignatureAlgorithm algorithm) {
++        String keyAlgorithm = algorithm != null && algorithm.isPostQuantum() ? algorithm.getKeyAlgorithm() : Algorithm.RS256;
++        return session.keys().getActiveKey(realm, KeyUse.SIG, keyAlgorithm);
++    }
++
++    public static KeyManager.ActiveRsaKey active(KeycloakSession session, RealmModel realm, SignatureAlgorithm algorithm) {
++        if (algorithm == null || !algorithm.isPostQuantum()) {
++            return session.keys().getActiveRsaKey(realm);
++        }
++        KeyWrapper key = activeKey(session, realm, algorithm);
++        return new KeyManager.ActiveRsaKey(key.getKid(), (PrivateKey) key.getPrivateKey(), (PublicKey) key.getPublicKey(), key.getCertificate());
++    }
++
++    /**
++     * Signing keys published in the IdP metadata: RSA keys first (unchanged behaviour), then enabled post-quantum
++     * keys that carry a certificate.
++     */
++    public static List<KeyWrapper> metadataKeys(KeycloakSession session, RealmModel realm) {
++        List<KeyWrapper> keys = new ArrayList<>(session.keys().getKeysStream(realm, KeyUse.SIG, Algorithm.RS256).collect(Collectors.toList()));
++        for (SignatureAlgorithm algorithm : SignatureAlgorithm.values()) {
++            if (algorithm.isPostQuantum()) {
++                session.keys().getKeysStream(realm, KeyUse.SIG, algorithm.getKeyAlgorithm())
++                        .filter(k -> k.getCertificate() != null)
++                        .forEach(keys::add);
++            }
++        }
++        return keys;
++    }
++}
+-- 
+2.54.0 (Apple Git-157)
+
