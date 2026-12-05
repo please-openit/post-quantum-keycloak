@@ -50,6 +50,14 @@ public interface HpkeKem {
                 return QsfHybridKem.MLKEM1024_P384;
             case XWingHpke.ID:
                 return XWingHpke.INSTANCE;
+            case FrodoKemHpke.FRODO976_AES_ID:
+                return FrodoKemHpke.FRODO976_AES;
+            case FrodoKemHpke.FRODO976_SHAKE_ID:
+                return FrodoKemHpke.FRODO976_SHAKE;
+            case FrodoKemHpke.FRODO1344_AES_ID:
+                return FrodoKemHpke.FRODO1344_AES;
+            case FrodoKemHpke.FRODO1344_SHAKE_ID:
+                return FrodoKemHpke.FRODO1344_SHAKE;
             default:
                 throw new IllegalArgumentException("Unsupported HPKE KEM 0x" + Integer.toHexString(kemId));
         }

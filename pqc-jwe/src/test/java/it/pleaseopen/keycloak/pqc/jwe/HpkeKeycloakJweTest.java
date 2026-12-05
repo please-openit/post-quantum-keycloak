@@ -135,5 +135,8 @@ class HpkeKeycloakJweTest {
     void factoriesUseJoseNames() {
         assertEquals("HPKE-10-KE", new HpkeCekManagementProviderFactory.Hpke10Ke().getId());
         assertEquals("HPKE-9-KE", new HpkeCekManagementProviderFactory.Hpke9Ke().getId());
+        assertEquals("HPKE-X-FRODO976-AES-KE", new HpkeCekManagementProviderFactory.Frodo976AesKe().getId());
+        assertEquals("HPKE-X-FRODO1344-SHAKE-KE", new HpkeCekManagementProviderFactory.Frodo1344ShakeKe().getId());
+        assertNotNull(JWEAlgorithmProviderLocator.locate("HPKE-X-FRODO976-SHAKE-KE"));
     }
 }

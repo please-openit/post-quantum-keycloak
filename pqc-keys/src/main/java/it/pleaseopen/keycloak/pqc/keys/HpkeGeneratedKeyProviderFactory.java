@@ -46,7 +46,8 @@ public class HpkeGeneratedKeyProviderFactory implements KeyProviderFactory<KeyPr
 
     private static final ProviderConfigProperty ALGORITHM_PROPERTY = new ProviderConfigProperty(PqKeyConfig.ALGORITHM_KEY,
             "Algorithm", "JWE HPKE algorithm (draft-ietf-jose-hpke-pq-pqt): HPKE-10-KE = ML-KEM-1024 + P-384 (default), "
-                    + "HPKE-8-KE = ML-KEM-768 + P-256, HPKE-9-KE = X-Wing (ML-KEM-768 + X25519), HPKE-12-KE / HPKE-13-KE = ML-KEM-768 / 1024.",
+                    + "HPKE-8-KE = ML-KEM-768 + P-256, HPKE-9-KE = X-Wing (ML-KEM-768 + X25519), HPKE-12-KE / HPKE-13-KE = ML-KEM-768 / 1024. "
+                    + "HPKE-X-FRODO*-KE = FrodoKEM (plain LWE): experimental private identifiers, not interoperable, ~21-29 KB JWKS entries.",
             ProviderConfigProperty.LIST_TYPE, HpkeAlgorithm.DEFAULT.jose(), ALGORITHMS.toArray(new String[0]));
 
     private static final List<ProviderConfigProperty> CONFIG = PqKeyConfig.base().property(ALGORITHM_PROPERTY).build();
@@ -137,7 +138,7 @@ public class HpkeGeneratedKeyProviderFactory implements KeyProviderFactory<KeyPr
 
     @Override
     public String getHelpText() {
-        return "Generates a post-quantum JWE encryption key (HPKE with ML-KEM or ML-KEM + ECDH hybrid KEMs, draft-ietf-jose-hpke-pq-pqt)";
+        return "Generates a post-quantum JWE encryption key (HPKE with ML-KEM or ML-KEM + ECDH hybrid KEMs, draft-ietf-jose-hpke-pq-pqt; FrodoKEM experimental)";
     }
 
     @Override

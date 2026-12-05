@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Proxy;
 import java.util.List;
@@ -92,5 +93,21 @@ class HpkeKeyProviderTest {
             m.put("algorithm", alg);
             assertThrows(ComponentValidationException.class, () -> f.validateConfiguration(null, REALM, m), alg);
         }
+    }
+
+    @Test
+    void frodoKemKeyFitsTheComponentConfigColumnAndIsRegeneratedFromTheSeed() {
+        HpkeGeneratedKeyProviderFactory f = new HpkeGeneratedKeyProviderFactory();
+        ComponentModel m = model();
+        m.put("algorithm", "HPKE-X-FRODO1344-SHAKE-KE");
+        f.validateConfiguration(null, REALM, m);
+        // COMPONENT_CONFIG.VALUE is NVARCHAR(2000): a 43 KB FrodoKEM private key would not fit, its seed does
+        m.getConfig().forEach((k, v) -> v.forEach(x -> assertTrue(x.length() < 2000, k)));
+        KeyWrapper k = load(m);
+        assertEquals("HPKE-X-FRODO1344-SHAKE-KE", k.getAlgorithm());
+        assertEquals(21520, k.getPublicKey().getEncoded().length);
+        String kid = k.getKid();
+        m.removeNote(KeyWrapper.class.getName());
+        assertEquals(kid, load(m).getKid(), "same key pair after a reload from the stored seed");
     }
 }

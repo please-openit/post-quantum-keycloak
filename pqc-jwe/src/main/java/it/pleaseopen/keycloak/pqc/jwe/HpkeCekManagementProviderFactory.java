@@ -59,4 +59,32 @@ public abstract class HpkeCekManagementProviderFactory implements CekManagementP
             super(HpkeAlgorithm.HPKE_13_KE);
         }
     }
+
+    /** Experimental FrodoKEM algorithm, private identifier. */
+    public static class Frodo976AesKe extends HpkeCekManagementProviderFactory {
+        public Frodo976AesKe() {
+            super(HpkeAlgorithm.HPKE_X_FRODO976_AES_KE);
+        }
+    }
+
+    /** Experimental FrodoKEM algorithm, private identifier. */
+    public static class Frodo976ShakeKe extends HpkeCekManagementProviderFactory {
+        public Frodo976ShakeKe() {
+            super(HpkeAlgorithm.HPKE_X_FRODO976_SHAKE_KE);
+        }
+    }
+
+    /** Experimental FrodoKEM algorithm, private identifier. */
+    public static class Frodo1344AesKe extends HpkeCekManagementProviderFactory {
+        public Frodo1344AesKe() {
+            super(HpkeAlgorithm.HPKE_X_FRODO1344_AES_KE);
+        }
+    }
+
+    /** Experimental FrodoKEM algorithm, private identifier. */
+    public static class Frodo1344ShakeKe extends HpkeCekManagementProviderFactory {
+        public Frodo1344ShakeKe() {
+            super(HpkeAlgorithm.HPKE_X_FRODO1344_SHAKE_KE);
+        }
+    }
 }

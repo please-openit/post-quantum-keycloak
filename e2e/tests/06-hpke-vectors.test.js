@@ -24,9 +24,9 @@ for (const v of load('hpke-pq-05-vectors.json')) {
   });
 }
 
-test('every supported KEM has a vector', () => {
+test('every registered KEM has a vector (FrodoKEM private ids excepted: no vectors exist)', () => {
   const covered = new Set(load('hpke-pq-05-vectors.json').map((v) => v.kem_id));
-  for (const id of Object.keys(KEMS)) assert.ok(covered.has(Number(id)), `kem 0x${Number(id).toString(16)}`);
+  for (const id of Object.keys(KEMS).map(Number).filter((i) => i < 0xff00)) assert.ok(covered.has(id), `kem 0x${id.toString(16)}`);
 });
 
 for (const v of load('jose-hpke-pq-pqt-02-vectors.json')) {

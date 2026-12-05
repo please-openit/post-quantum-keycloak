@@ -144,7 +144,7 @@ Point de vigilance : en base64url, une signature ML-DSA-87 fait ~6,2 Ko, une SLH
 | ML-KEM-768 + X25519 | hybride | 3 | 1 216 o | 1 120 o | `HPKE-9` |
 | ML-KEM-768 + P-256 | hybride | 3 | 1 249 o | 1 153 o | `HPKE-8` |
 | **ML-KEM-1024 + P-384** | hybride | 5 | 1 665 o | 1 665 o | `HPKE-10` |
-| FrodoKEM-976 / -1344 | **Réseaux non structurés** (LWE) | 3 / 5 | 15 632 / 21 520 o | 15 744 / 21 632 o | identifiant privé |
+| FrodoKEM-976 / -1344 | **Réseaux non structurés** (LWE) | 3 / 5 | 15 632 / 21 520 o | 15 792 / 21 696 o (variante salée ISO) | identifiant privé `HPKE-X-FRODO*-KE` |
 | HQC | Codes quasi-cycliques | 1/3/5 | 2–7 Ko | 4–14 Ko | spec instable (BC 1.87 incompatible) → reporté |
 | Classic McEliece | Codes de Goppa | 5 | ~1 Mo | ~200 o | clé publique incompatible avec un JWKS → écarté |
 
@@ -159,7 +159,7 @@ Point de vigilance : en base64url, une signature ML-DSA-87 fait ~6,2 Ko, une SLH
 | `private_key_jwt`, request objects signés, DPoP | `ClientSignatureVerifierProvider` | idem | idem |
 | Brokering OIDC | `SignatureProvider` | idem | idem |
 | Client policies | executors | « PQ obligatoire », « hybride obligatoire » | — |
-| JWE (ID token, userinfo, JARM, request object) | `CekManagementProvider` + `JWEAlgorithmProviderLocator` | `HPKE-8-KE`, `HPKE-9-KE`, `HPKE-10-KE`, `HPKE-12-KE`, `HPKE-13-KE` ; mode intégré `HPKE-8/9/10/12/13` en bibliothèque ; FrodoKEM expérimental | Colle HPKE maison (key schedule à une étape de hpke-hpke-06, hybrides QSF de hpke-pq-05 / concrete-hybrid-kems) sur ML-KEM, X-Wing, P-256/P-384, SHAKE256 et SHA3-256 de BC, AES-GCM du JDK ([ADR 0011](../architecture/0011-jwe-hpke-implementation.md)) |
+| JWE (ID token, userinfo, JARM, request object) | `CekManagementProvider` + `JWEAlgorithmProviderLocator` | `HPKE-8-KE`, `HPKE-9-KE`, `HPKE-10-KE`, `HPKE-12-KE`, `HPKE-13-KE` ; mode intégré `HPKE-8/9/10/12/13` en bibliothèque ; FrodoKEM-976/1344 expérimental (`HPKE-X-FRODO*-KE`) | Colle HPKE maison (key schedule à une étape de hpke-hpke-06, hybrides QSF de hpke-pq-05 / concrete-hybrid-kems) sur ML-KEM, X-Wing, P-256/P-384, SHAKE256 et SHA3-256 de BC, AES-GCM du JDK ([ADR 0011](../architecture/0011-jwe-hpke-implementation.md)) |
 | SAML (XMLDSig) | patch saml-core + Santuario | ML-DSA-44/65/87, SLH-DSA | URIs draft-eastlake-11 |
 | WebAuthn | patch core + webauthn4j 0.32 | ML-DSA-44/65/87 | webauthn4j |
 | TLS | JDK 25.0.5 / Envoy 1.40 | X25519MLKEM768, SecP384r1MLKEM1024 | JDK, BoringSSL |
@@ -177,7 +177,7 @@ Point de vigilance : en base64url, une signature ML-DSA-87 fait ~6,2 Ko, une SLH
 | Identifiant | Signification | Raison |
 |---|---|---|
 | `SLH-DSA-SHA2-256s`, `SLH-DSA-SHAKE-256s`, `SLH-DSA-SHAKE-256f`… | SLH-DSA niveau 5, construction du draft cose-sphincs-plus-11 | Le draft ne couvre que le niveau 1. |
-| `HPKE-X-FRODO976-AES`, `HPKE-X-FRODO1344-SHAKE`… | HPKE JOSE avec KEM FrodoKEM | Aucun identifiant IETF. |
+| `HPKE-X-FRODO976-AES-KE`, `HPKE-X-FRODO976-SHAKE-KE`, `HPKE-X-FRODO1344-AES-KE`, `HPKE-X-FRODO1344-SHAKE-KE` | HPKE JOSE (mode Key Encryption) avec KEM FrodoKEM, kem_id privés `0xFF00`–`0xFF03` ([ADR 0012](../architecture/0012-jwe-frodokem.md)) | Aucun identifiant IETF. |
 
 Ces identifiants ne sont **pas interopérables** et sont désactivables ; ils sont signalés comme expérimentaux
 dans la console (nom de provider) et dans la documentation.

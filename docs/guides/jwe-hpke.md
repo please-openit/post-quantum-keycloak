@@ -12,10 +12,29 @@ post-quantique de draft-ietf-jose-hpke-pq-pqt-02, en mode *Key Encryption*
 | `HPKE-9-KE` | X-Wing (ML-KEM-768 + X25519) | 3 | 1 120 | Hybride, le plus compact |
 | `HPKE-13-KE` | ML-KEM-1024 | 5 | 1 568 | PQ seul |
 | `HPKE-12-KE` | ML-KEM-768 | 3 | 1 088 | PQ seul |
+| `HPKE-X-FRODO1344-SHAKE-KE`, `HPKE-X-FRODO1344-AES-KE` | FrodoKEM-1344 | 5 | 21 696 | **Expérimental**, réseaux non structurés |
+| `HPKE-X-FRODO976-SHAKE-KE`, `HPKE-X-FRODO976-AES-KE` | FrodoKEM-976 | 3 | 15 792 | **Expérimental** |
 
 Tous utilisent HPKE avec SHAKE256 et AES-256-GCM pour chiffrer la CEK. Le contenu est chiffré avec le `enc` choisi
 (`A256GCM` recommandé ; `A128CBC-HS256` etc. fonctionnent aussi). L'en-tête protégé porte `ek`, le secret encapsulé ;
 il est donc authentifié par l'AEAD du contenu.
+
+## FrodoKEM (expérimental)
+
+Ces algorithmes servent l'alternative « hors réseaux structurés » recommandée par le CIRG, la BSI et l'ANSSI
+([ADR 0012](../architecture/0012-jwe-frodokem.md)). Leurs identifiants sont **privés au projet** (aucun
+enregistrement IETF), et un client doit utiliser `pqc-common` ou réimplémenter la construction de l'ADR. Côté realm, la
+clé `hpke-generated` ne stocke que sa graine de 32 octets : la clé privée FrodoKEM (43 Ko) ne tiendrait pas dans la
+configuration d'un composant. La paire de clés est régénérée de façon déterministe.
+
+Les tailles sont importantes :
+
+- environ 29 Ko par clé dans le JWKS ;
+- ID token chiffré : 29 Ko ou plus ;
+- request object chiffré : environ 30 Ko, à envoyer en POST, par PAR ou par `request_uri`.
+
+AES et SHAKE ne diffèrent que par la génération de la matrice publique. SHAKE est plus rapide sans AES-NI, AES l'est
+avec.
 
 ## Chiffrer les tokens vers un client
 
@@ -59,7 +78,11 @@ ou une évolution de Keycloak.
   vérifiée ; userinfo signé et chiffré (X-Wing) ; request object signé ML-DSA-65 et chiffré vers le realm (appliqué :
   `login_hint` pré-remplit le formulaire) ; refus d'une clé étrangère, d'un autre algorithme HPKE et d'un chiffré
   altéré.
-- Côté Java : `HpkeTest` (vecteurs hpke-pq et JOSE) et `HpkeKeycloakJweTest` (vecteurs JOSE déchiffrés par la classe
+- `16-jwe-frodokem` : ID tokens chiffrés avec les quatre variantes FrodoKEM, plus un request object chiffré vers une
+  clé de realm FrodoKEM-1344. Le KEM tourne sur BouncyCastle via `e2e/tools/FrodoKem.java`, qui réécrit la dérivation
+  de graine. HPKE et le JWE restent en JavaScript. Le test vérifie aussi que la configuration stockée reste sous
+  2000 caractères et que l'API d'administration ne renvoie pas la graine.
+- Côté Java : `FrodoKemHpkeTest` (réponses connues de la dérivation de graine, tailles, rejet implicite), `HpkeTest` (vecteurs hpke-pq et JOSE) et `HpkeKeycloakJweTest` (vecteurs JOSE déchiffrés par la classe
   `JWE` de Keycloak, tous les `enc`).
 
 ## Utilisation depuis une application Java

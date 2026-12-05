@@ -6,6 +6,7 @@ import { ml_kem768, ml_kem1024 } from '@noble/post-quantum/ml-kem.js';
 import { ml_kem768_p256, ml_kem1024_p384, ml_kem768_x25519 } from '@noble/post-quantum/hybrid.js';
 import { shake128, shake256 } from '@noble/hashes/sha3.js';
 import { b64u } from './jose.js';
+import { frodoKem } from './frodo.js';
 
 const enc = new TextEncoder();
 const u16 = (n) => Uint8Array.of((n >> 8) & 0xff, n & 0xff);
@@ -19,6 +20,11 @@ export const KEMS = {
   0x0050: { name: 'MLKEM768-P256', kem: ml_kem768_p256, nsk: 32 },
   0x0051: { name: 'MLKEM1024-P384', kem: ml_kem1024_p384, nsk: 32 },
   0x647a: { name: 'MLKEM768-X25519', kem: ml_kem768_x25519, nsk: 32 },
+  // experimental private kem_ids (ADR 0012); the KEM runs on BouncyCastle through lib/frodo.js
+  0xff00: { name: 'FrodoKEM-976-AES', kem: frodoKem('976-AES'), nsk: 32 },
+  0xff01: { name: 'FrodoKEM-976-SHAKE', kem: frodoKem('976-SHAKE'), nsk: 32 },
+  0xff02: { name: 'FrodoKEM-1344-AES', kem: frodoKem('1344-AES'), nsk: 32 },
+  0xff03: { name: 'FrodoKEM-1344-SHAKE', kem: frodoKem('1344-SHAKE'), nsk: 32 },
 };
 export const KDFS = {
   0x0010: { xof: shake128, nh: 32 },
@@ -35,6 +41,11 @@ export const JOSE_HPKE = {
   'HPKE-12': [0x0041, 0x0011, 0x0002], 'HPKE-13': [0x0042, 0x0011, 0x0002],
 };
 for (const k of Object.keys(JOSE_HPKE)) JOSE_HPKE[`${k}-KE`] = JOSE_HPKE[k];
+// experimental, Key Encryption only (ADR 0012)
+Object.assign(JOSE_HPKE, {
+  'HPKE-X-FRODO976-AES-KE': [0xff00, 0x0011, 0x0002], 'HPKE-X-FRODO976-SHAKE-KE': [0xff01, 0x0011, 0x0002],
+  'HPKE-X-FRODO1344-AES-KE': [0xff02, 0x0011, 0x0002], 'HPKE-X-FRODO1344-SHAKE-KE': [0xff03, 0x0011, 0x0002],
+});
 
 function labeledDerive(xof, suiteId, ikm, label, context, L) {
   const labeled = cat(ikm, enc.encode('HPKE-v1'), suiteId, lp(enc.encode(label)), u16(L), context);
