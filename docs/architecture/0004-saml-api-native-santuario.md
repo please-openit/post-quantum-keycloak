@@ -30,3 +30,9 @@ nouveaux algorithmes (`SignatureAlgorithm.register`).
 - Les URIs sont celles d'un draft individuel : interopérabilité limitée aux SP qui les implémentent, d'où le
   marquage « expérimental » dans la console.
 - Deux chemins de code XMLDSig coexistent. C'est un point d'audit (confusion d'algorithme, wrapping).
+
+## Vérification
+
+Le test e2e `17-saml` vérifie les signatures produites par Keycloak avec une pile indépendante : xml-crypto pour la
+canonicalisation et les digests, OpenSSL pour ML-DSA et SLH-DSA. Il vérifie aussi que Keycloak refuse les
+`AuthnRequest` mal signées. Voir le [guide SAML](../guides/saml.md).

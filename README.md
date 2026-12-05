@@ -9,7 +9,7 @@ Projet please-open.it pour l'offre Keycloak managée de Clever Cloud.
 
 - JDK 21+ et Maven 3.9 pour compiler (le runtime de l'image est JDK 25.0.5)
 - Docker (compose v2)
-- Node.js 22+ pour les tests end-to-end (Puppeteer) ; les tests FrodoKEM appellent aussi `javac`/`java` et le jar BouncyCastle du dépôt Maven local (`BCPROV_JAR` pour un autre chemin)
+- Node.js 22+ (OpenSSL ≥ 3.5 intégré, pour ML-DSA et SLH-DSA) pour les tests end-to-end (Puppeteer) ; les tests FrodoKEM appellent aussi `javac`/`java` et le jar BouncyCastle du dépôt Maven local (`BCPROV_JAR` pour un autre chemin), les tests SAML le CLI `openssl` ≥ 3.5 (`OPENSSL` pour un autre chemin)
 
 ## Démarrage rapide
 
@@ -38,7 +38,7 @@ make down
 | `pqc-jws/` | Providers de signature JWS et vérifieurs de signatures client |
 | `pqc-jwe/` | Gestion de clé JWE HPKE (`HPKE-8/9/10/12/13-KE`, FrodoKEM expérimental `HPKE-X-FRODO*-KE`) : providers de CEK et locator de déchiffrement |
 | `pqc-clientpolicy/` | Executor de politique client `pqc-signature-algorithm` (algorithmes PQ obligatoires) |
-| `docs/guides/` | Guides d'exploitation ([ML-DSA](docs/guides/signatures-ml-dsa.md), [SLH-DSA](docs/guides/signatures-slh-dsa.md), [composites](docs/guides/signatures-composite.md), [migration](docs/guides/migration-post-quantique.md), [fédération et DPoP](docs/guides/federation-dpop.md), [JWE HPKE](docs/guides/jwe-hpke.md)) |
+| `docs/guides/` | Guides d'exploitation ([ML-DSA](docs/guides/signatures-ml-dsa.md), [SLH-DSA](docs/guides/signatures-slh-dsa.md), [composites](docs/guides/signatures-composite.md), [migration](docs/guides/migration-post-quantique.md), [fédération et DPoP](docs/guides/federation-dpop.md), [JWE HPKE](docs/guides/jwe-hpke.md), [SAML](docs/guides/saml.md)) |
 | `pqc-dist/` | Assemblage des providers et image Docker |
 | `deploy/` | docker compose, Envoy, Envoy Gateway |
 | `e2e/` | Tests de bout en bout (Puppeteer, vérification indépendante des tokens en JavaScript) |
@@ -53,6 +53,7 @@ make down
 | Politique client | Executor `pqc-signature-algorithm` : familles autorisées, défaut, contrôle à l'exécution | [ADR 0010](docs/architecture/0010-double-cle-et-politique-client.md), [exemple](docs/examples/client-policies-pqc.json) |
 | Brokering OIDC, DPoP | Tous les algorithmes de signature ci-dessus (ID tokens amont, `private_key_jwt` du broker, preuves DPoP) | RFC 9449, [guide](docs/guides/federation-dpop.md) |
 | Chiffrement JWE (ID token, userinfo, JARM, request object) | `HPKE-10-KE` (**défaut**, ML-KEM-1024 + P-384), `HPKE-8-KE`, `HPKE-9-KE` (X-Wing), `HPKE-12-KE`, `HPKE-13-KE` ; clés de realm `hpke-generated` | draft-ietf-jose-hpke-encrypt-22, draft-ietf-jose-hpke-pq-pqt-02, [ADR 0011](docs/architecture/0011-jwe-hpke-implementation.md) |
+| SAML 2.0 (**expérimental**) : réponses, assertions, métadonnées, `AuthnRequest` signées par le SP | `MLDSA_44/65/87`, `SLHDSA_SHA2_128S`, `SLHDSA_SHAKE_128S` ; niveau 5 `SLHDSA_*_256S/F` | draft-eastlake-rfc9231bis-xmlsec-uris-11, [ADR 0004](docs/architecture/0004-saml-api-native-santuario.md), [guide](docs/guides/saml.md) |
 | Chiffrement JWE hors réseaux structurés (**expérimental**) | `HPKE-X-FRODO976-AES-KE`, `HPKE-X-FRODO976-SHAKE-KE`, `HPKE-X-FRODO1344-AES-KE`, `HPKE-X-FRODO1344-SHAKE-KE` (FrodoKEM, identifiants privés) | [ADR 0012](docs/architecture/0012-jwe-frodokem.md) |
 
 Le développement de `pqc-*` suppose les jars patchés installés localement : lancer `make patches` une fois avant `make build`.
