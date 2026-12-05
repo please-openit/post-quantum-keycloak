@@ -1,1 +1,2 @@
 it.pleaseopen.keycloak.pqc.common.PqAkpKeyCodec
+it.pleaseopen.keycloak.pqc.common.hpke.HpkeAkpKeyCodec

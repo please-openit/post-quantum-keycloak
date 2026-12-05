@@ -159,7 +159,7 @@ Point de vigilance : en base64url, une signature ML-DSA-87 fait ~6,2 Ko, une SLH
 | `private_key_jwt`, request objects signés, DPoP | `ClientSignatureVerifierProvider` | idem | idem |
 | Brokering OIDC | `SignatureProvider` | idem | idem |
 | Client policies | executors | « PQ obligatoire », « hybride obligatoire » | — |
-| JWE (ID token, userinfo, JARM, request object) | `CekManagementProvider` | `HPKE-8/9/10/12/13` (+ `-KE`), FrodoKEM expérimental | Colle HPKE maison (draft hpke-hpke-05 / hpke-pq-05) sur ML-KEM JDK, ECDH JDK, FrodoKEM BC, SHAKE256 BC |
+| JWE (ID token, userinfo, JARM, request object) | `CekManagementProvider` + `JWEAlgorithmProviderLocator` | `HPKE-8-KE`, `HPKE-9-KE`, `HPKE-10-KE`, `HPKE-12-KE`, `HPKE-13-KE` ; mode intégré `HPKE-8/9/10/12/13` en bibliothèque ; FrodoKEM expérimental | Colle HPKE maison (key schedule à une étape de hpke-hpke-06, hybrides QSF de hpke-pq-05 / concrete-hybrid-kems) sur ML-KEM, X-Wing, P-256/P-384, SHAKE256 et SHA3-256 de BC, AES-GCM du JDK ([ADR 0011](../architecture/0011-jwe-hpke-implementation.md)) |
 | SAML (XMLDSig) | patch saml-core + Santuario | ML-DSA-44/65/87, SLH-DSA | URIs draft-eastlake-11 |
 | WebAuthn | patch core + webauthn4j 0.32 | ML-DSA-44/65/87 | webauthn4j |
 | TLS | JDK 25.0.5 / Envoy 1.40 | X25519MLKEM768, SecP384r1MLKEM1024 | JDK, BoringSSL |
@@ -169,7 +169,7 @@ Point de vigilance : en base64url, une signature ML-DSA-87 fait ~6,2 Ko, une SLH
 
 - **Signature** : composite `ML-DSA-87-ES384`. Niveau 5 (CNSA 2.0 pour la partie PQ), hybride (ANSSI/BSI/ECCG), et
   sûr tant que l'un des deux composants tient.
-- **Chiffrement** : `HPKE-10` (ML-KEM-1024 + P-384).
+- **Chiffrement** : `HPKE-10-KE` (ML-KEM-1024 + P-384, mode Key Encryption).
 - **Alternative hors réseaux structurés** : SLH-DSA pour les signatures, FrodoKEM-1344 pour le chiffrement.
 
 ### 5.3 Identifiants non standard

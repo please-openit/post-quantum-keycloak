@@ -30,6 +30,7 @@
         <module>pqc-common</module>
         <module>pqc-keys</module>
         <module>pqc-jws</module>
+        <module>pqc-jwe</module>
         <module>pqc-clientpolicy</module>
         <module>pqc-dist</module>
     </modules>
@@ -122,6 +123,11 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>pqc-jws</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>pqc-jwe</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

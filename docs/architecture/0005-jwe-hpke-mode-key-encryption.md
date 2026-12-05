@@ -1,6 +1,6 @@
 # ADR 0005 — JWE HPKE : mode Key Encryption dans Keycloak, mode intégré en bibliothèque
 
-- Statut : accepté
+- Statut : accepté ; mise en œuvre précisée par l'[ADR 0011](0011-jwe-hpke-implementation.md)
 - Date : 2026-12-05
 
 ## Contexte
