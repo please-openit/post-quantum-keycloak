@@ -1,7 +1,7 @@
 # Build, run and test the Keycloak PQC distribution.
 COMPOSE := docker compose -f deploy/compose/docker-compose.yml
 
-.PHONY: build patches image up down e2e test unit logs
+.PHONY: build patches image certs up down e2e test unit logs
 
 ## Unit tests and provider jars
 build:
@@ -18,7 +18,11 @@ patches:
 image: build
 	pqc-dist/build-image.sh
 
-up:
+## Test PKI for HTTPS / Envoy (deploy/compose/tls/out, ignored by git)
+certs:
+	deploy/compose/tls/gen-certs.sh
+
+up: certs
 	$(COMPOSE) up -d --wait
 
 down:

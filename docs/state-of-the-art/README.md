@@ -67,7 +67,7 @@ primitives des niveaux 1 et 2. Le niveau 4 n'est pas nécessaire : toutes les pr
 | KDF API | 25 (JEP 510) | HKDF. |
 | HPKE (RFC 9180) | 26 | `Cipher.getInstance("HPKE")`, KEM classiques uniquement. |
 | ML-DSA dans jarsigner | 26 | — |
-| **TLS 1.3 hybride X25519MLKEM768** | 27 (JEP 527), rétroporté 25.0.5 | Activé et préféré par défaut ; SecP256r1MLKEM768 et SecP384r1MLKEM1024 disponibles via `jdk.tls.namedGroups`. |
+| **TLS 1.3 hybride X25519MLKEM768** | 27 (JEP 527), rétroporté 25.0.5 | Activé par défaut. Mesuré en 25.0.5 : seul X25519MLKEM768 est rétroporté (SecP256r1MLKEM768 et SecP384r1MLKEM1024 attendus en 27), et le serveur suit l'ordre du client (voir [TLS hybride](../guides/tls-hybride.md)). |
 | ML-DSA dans les certificats/signatures TLS | aucun | Pas d'ML-DSA dans JSSE au 2026-12. |
 | SLH-DSA, XMSS, FN-DSA, FrodoKEM, HQC | aucun | — |
 
@@ -162,7 +162,7 @@ Point de vigilance : en base64url, une signature ML-DSA-87 fait ~6,2 Ko, une SLH
 | JWE (ID token, userinfo, JARM, request object) | `CekManagementProvider` + `JWEAlgorithmProviderLocator` | `HPKE-8-KE`, `HPKE-9-KE`, `HPKE-10-KE`, `HPKE-12-KE`, `HPKE-13-KE` ; mode intégré `HPKE-8/9/10/12/13` en bibliothèque ; FrodoKEM-976/1344 expérimental (`HPKE-X-FRODO*-KE`) | Colle HPKE maison (key schedule à une étape de hpke-hpke-06, hybrides QSF de hpke-pq-05 / concrete-hybrid-kems) sur ML-KEM, X-Wing, P-256/P-384, SHAKE256 et SHA3-256 de BC, AES-GCM du JDK ([ADR 0011](../architecture/0011-jwe-hpke-implementation.md)) |
 | SAML (XMLDSig) | patch saml-core + Santuario | ML-DSA-44/65/87, SLH-DSA | URIs draft-eastlake-11 |
 | WebAuthn | SPI autonome `pqc-webauthn` (authenticator, action requise, type de credential) | ML-DSA-44/65/87 (COSE -48/-49/-50) | Cérémonies WebAuthn L3 écrites d'après la spécification, ML-DSA du JDK, CBOR Jackson 2 ([ADR 0003](../architecture/0003-webauthn-hors-core.md)) |
-| TLS | JDK 25.0.5 / Envoy 1.40 | X25519MLKEM768, SecP384r1MLKEM1024 | JDK, BoringSSL |
+| TLS | JDK 25.0.5 / Envoy 1.40 / Envoy Gateway | X25519MLKEM768 (JDK, BoringSSL), MLKEM1024 (BoringSSL) ; pas de SecP384r1MLKEM1024 | JDK, BoringSSL |
 | Hachage de mots de passe, HMAC, AES | inchangé | PBKDF2-SHA512 / Argon2, HS512, AES-256 | Déjà résistants (Grover → 128 bits effectifs pour 256 bits) |
 
 ### 5.2 Choix par défaut

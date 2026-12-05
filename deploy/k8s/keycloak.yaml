@@ -1,0 +1,62 @@
+# Keycloak PQC (image loaded into kind) with its PostgreSQL, plain HTTP inside the cluster: TLS ends at Envoy Gateway.
+apiVersion: v1
+kind: Namespace
+metadata: { name: keycloak-pqc }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres, namespace: keycloak-pqc }
+spec:
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:17
+        env:
+        - { name: POSTGRES_DB, value: keycloak }
+        - { name: POSTGRES_USER, value: keycloak }
+        - { name: POSTGRES_PASSWORD, value: keycloak }
+        ports: [{ containerPort: 5432 }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres, namespace: keycloak-pqc }
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: keycloak, namespace: keycloak-pqc }
+spec:
+  selector: { matchLabels: { app: keycloak } }
+  template:
+    metadata: { labels: { app: keycloak } }
+    spec:
+      containers:
+      - name: keycloak
+        image: please-open-it/keycloak-pqc:26.8.2
+        imagePullPolicy: Never
+        args: ["start", "--optimized"]
+        env:
+        - { name: KC_DB_URL, value: "jdbc:postgresql://postgres:5432/keycloak" }
+        - { name: KC_DB_USERNAME, value: keycloak }
+        - { name: KC_DB_PASSWORD, value: keycloak }
+        - { name: KC_HTTP_ENABLED, value: "true" }
+        - { name: KC_PROXY_HEADERS, value: xforwarded }
+        - { name: KC_HOSTNAME, value: "https://localhost:10443" }
+        - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin }
+        - { name: KC_BOOTSTRAP_ADMIN_PASSWORD, value: admin }
+        ports: [{ containerPort: 8080 }, { containerPort: 9000 }]
+        readinessProbe:
+          httpGet: { path: /health/ready, port: 9000 }
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata: { name: keycloak, namespace: keycloak-pqc }
+spec:
+  selector: { app: keycloak }
+  ports: [{ name: http, port: 8080 }]

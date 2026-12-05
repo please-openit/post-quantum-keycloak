@@ -1,0 +1,60 @@
+# Envoy Gateway: HTTPS listener with hybrid post-quantum key exchange in front of Keycloak.
+# The ClientTrafficPolicy sets the TLS 1.3 groups offered by the Envoy proxy (BoringSSL): X25519MLKEM768 first.
+# For a post-quantum only listener, keep [X25519MLKEM768, MLKEM1024] (see docs/guides/tls-hybride.md).
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata: { name: keycloak-pqc }
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: nodeport
+    namespace: keycloak-pqc
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata: { name: nodeport, namespace: keycloak-pqc }
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        type: NodePort
+        patch:
+          type: StrategicMerge
+          value:
+            spec:
+              ports:
+              - { name: https-443, port: 443, nodePort: 30443 }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: { name: keycloak, namespace: keycloak-pqc }
+spec:
+  gatewayClassName: keycloak-pqc
+  listeners:
+  - name: https
+    protocol: HTTPS
+    port: 443
+    tls:
+      mode: Terminate
+      certificateRefs: [{ name: keycloak-tls }]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata: { name: pq-tls, namespace: keycloak-pqc }
+spec:
+  targetRefs:
+  - { group: gateway.networking.k8s.io, kind: Gateway, name: keycloak }
+  tls:
+    minVersion: "1.3"
+    ecdhCurves: [X25519MLKEM768, X25519, P-256, P-384]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: keycloak, namespace: keycloak-pqc }
+spec:
+  parentRefs: [{ name: keycloak }]
+  rules:
+  - backendRefs: [{ name: keycloak, port: 8080 }]

@@ -1,0 +1,64 @@
+# Envoy 1.40 (BoringSSL) terminating TLS 1.3 in front of Keycloak with hybrid post-quantum key exchange.
+#   :9443  hybrid preferred: X25519MLKEM768 first, classical groups kept for older clients
+#   :9444  post-quantum only (X25519MLKEM768, or ML-KEM-1024 alone for CNSA 2.0): a classical-only client fails the
+#          handshake. BoringSSL has no SecP384r1MLKEM1024.
+static_resources:
+  listeners:
+  - name: hybrid_preferred
+    address: { socket_address: { address: 0.0.0.0, port_value: 9443 } }
+    filter_chains:
+    - transport_socket:
+        name: envoy.transport_sockets.tls
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+          common_tls_context:
+            tls_params:
+              tls_minimum_protocol_version: TLSv1_3
+              ecdh_curves: [X25519MLKEM768, X25519, P-256, P-384]
+            tls_certificates:
+            - certificate_chain: { filename: /etc/envoy/tls/server.pem }
+              private_key: { filename: /etc/envoy/tls/server-key.pem }
+      filters: &http
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: ingress
+          use_remote_address: true
+          # post-quantum tokens and SAML responses are large: see docs/guides/tls-hybride.md
+          max_request_headers_kb: 96
+          route_config:
+            virtual_hosts:
+            - name: keycloak
+              domains: ["*"]
+              routes:
+              - match: { prefix: "/" }
+                route: { cluster: keycloak }
+          http_filters:
+          - name: envoy.filters.http.router
+            typed_config: { "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router }
+  - name: pq_only
+    address: { socket_address: { address: 0.0.0.0, port_value: 9444 } }
+    filter_chains:
+    - transport_socket:
+        name: envoy.transport_sockets.tls
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+          common_tls_context:
+            tls_params:
+              tls_minimum_protocol_version: TLSv1_3
+              ecdh_curves: [X25519MLKEM768, MLKEM1024]
+            tls_certificates:
+            - certificate_chain: { filename: /etc/envoy/tls/server.pem }
+              private_key: { filename: /etc/envoy/tls/server-key.pem }
+      filters: *http
+  clusters:
+  - name: keycloak
+    type: STRICT_DNS
+    connect_timeout: 2s
+    load_assignment:
+      cluster_name: keycloak
+      endpoints:
+      - lb_endpoints:
+        - endpoint: { address: { socket_address: { address: keycloak, port_value: 8080 } } }
+admin:
+  address: { socket_address: { address: 127.0.0.1, port_value: 9901 } }
