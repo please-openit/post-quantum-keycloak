@@ -13,6 +13,7 @@
 | 2026-11-30 | Statement CIRG | Les paramètres de ML-KEM / ML-DSA (`n = 256`, montée en sécurité par le rang `k`) restent hors de portée : coût > 2^1000 opérations quantiques pour les plus petits jeux. Recommandations : poursuivre la migration, **niveau de sécurité le plus élevé possible**, **constructions hybrides**. |
 | 2026-12-02 | NSA, communiqué « NSA Advises Immediate Transition to Post-Quantum Cryptography » | Des entreprises d'IA de pointe ont divulgué des découvertes qui « impactent la sécurité de certains systèmes cryptographiques ». **Aucun algorithme nommé**. Demande d'accélérer CNSA 2.0, d'inventorier les dépendances cryptographiques, d'assurer l'agilité cryptographique. |
 | 2026-12-02 | NSA / CISA / ONCD, déclaration conjointe | Les avancées IA récentes ne constituent pas une menace « immédiate et généralisée ». |
+| 2026-12-04 | ANSSI, avis (rapporté par le billet Clever Cloud « Post-quantum cryptography: where we stand » du même jour) | En l'état des connaissances, pas d'implication pratique immédiate ; poursuivre la migration post-quantique, en hybride. |
 | 2026-12 | Déclaration industrielle (Amazon, Anthropic, Apple, Cloudflare, Google, Meta, Microsoft, OpenAI, Oracle) | Soutien à l'accélération de la migration vers les standards NIST PQC. |
 
 **Lecture.** Rien de public ne montre une rupture classique de RSA/ECC. Le seul résultat concret et public **affaiblit la
