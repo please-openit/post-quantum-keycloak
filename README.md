@@ -23,6 +23,7 @@ make test        # tests unitaires, image Docker, stack compose, tests e2e
 make image       # construit please-open-it/keycloak-pqc:26.8.2
 make up          # postgres + keycloak sur http://localhost:8080 (admin/admin, valeurs de test)
 make e2e         # suite Puppeteer
+make bench       # latences et tailles sur le JDK de l'image (docs/benchmarks/resultats.md)
 make down
 ```
 
@@ -40,6 +41,7 @@ make down
 | `pqc-clientpolicy/` | Executor de politique client `pqc-signature-algorithm` (algorithmes PQ obligatoires) |
 | `pqc-webauthn/` | Passkeys ML-DSA : action requise `pqc-webauthn-register`, authenticator `pqc-webauthn-authenticator`, credential `webauthn-pqc` |
 | `docs/guides/` | Guides d'exploitation ([ML-DSA](docs/guides/signatures-ml-dsa.md), [SLH-DSA](docs/guides/signatures-slh-dsa.md), [composites](docs/guides/signatures-composite.md), [migration](docs/guides/migration-post-quantique.md), [fédération et DPoP](docs/guides/federation-dpop.md), [JWE HPKE](docs/guides/jwe-hpke.md), [SAML](docs/guides/saml.md), [passkeys PQ](docs/guides/webauthn-pqc.md), [TLS hybride](docs/guides/tls-hybride.md)) |
+| `pqc-bench/` | Mesures de latence et de taille (`make bench`), hors distribution ; analyse dans [docs/benchmarks](docs/benchmarks/README.md) |
 | `pqc-dist/` | Assemblage des providers et image Docker |
 | `deploy/` | docker compose (Keycloak HTTPS :8443, Envoy :9443/:9444), Envoy Gateway sur kind (`deploy/k8s/`) |
 | `e2e/` | Tests de bout en bout (Puppeteer, vérification indépendante des tokens en JavaScript) |

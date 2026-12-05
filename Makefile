@@ -1,7 +1,7 @@
 # Build, run and test the Keycloak PQC distribution.
 COMPOSE := docker compose -f deploy/compose/docker-compose.yml
 
-.PHONY: build patches image certs up down e2e test unit logs
+.PHONY: build patches image certs up down e2e test unit logs bench
 
 ## Unit tests and provider jars
 build:
@@ -37,3 +37,14 @@ e2e:
 ## Full pipeline: unit tests, image, fresh stack, end-to-end tests
 test: unit image
 	$(MAKE) down up e2e
+
+## Latency and size benchmarks on the image JDK 25 (docs/benchmarks/resultats.md); BENCH_BUDGET_MS per operation
+IMAGE ?= please-open-it/keycloak-pqc:26.8.2
+BENCH_BUDGET_MS ?= 1500
+bench:
+	mvn -B -q -pl pqc-bench -am package dependency:build-classpath -DskipTests \
+	  -Dmdep.outputFile=target/classpath.txt -Dmdep.includeScope=test
+	mkdir -p docs/benchmarks
+	docker run --rm -v $(HOME)/.m2:$(HOME)/.m2:ro -v $(CURDIR):$(CURDIR) -w $(CURDIR) --entrypoint java $(IMAGE) \
+	  -Dbench.budgetMs=$(BENCH_BUDGET_MS) -cp pqc-bench/target/classes:$$(cat pqc-bench/target/classpath.txt) \
+	  it.pleaseopen.keycloak.pqc.bench.Bench docs/benchmarks/resultats.md

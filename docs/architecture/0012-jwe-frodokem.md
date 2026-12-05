@@ -54,8 +54,8 @@ Trois contraintes s'appliquent :
   - Une clé de realm FrodoKEM-1344 ajoute environ 29 Ko au JWKS.
   - Un ID token chiffré dépasse 29 Ko et un request object environ 30 Ko, ce qui impose POST, PAR ou `request_uri`.
   - Ces tailles restent acceptables pour des échanges backchannel, mais pas en GET ni dans un cookie.
-- **Coût CPU.** La paire de clés est régénérée à chaque déchiffrement, soit quelques millisecondes par opération. Les
-  mesures viendront avec les benchmarks.
+- **Coût CPU.** La paire de clés est régénérée à chaque déchiffrement. Mesuré
+  ([benchmarks](../benchmarks/README.md)) : décapsulation de 10 ms (976-SHAKE) à 30 ms (1344-AES), contre 0,6 ms pour `HPKE-10-KE`.
 - **Interopérabilité nulle.** Le client doit utiliser `pqc-common`, ou réimplémenter la colle HPKE et la dérivation de
   graine décrites ici. C'est documenté dans le [guide JWE](../guides/jwe-hpke.md).
 - **Dépendance à un comportement interne de BouncyCastle**, l'appel unique à `nextBytes`. Elle est couverte par le

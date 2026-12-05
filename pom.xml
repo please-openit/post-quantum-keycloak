@@ -33,6 +33,7 @@
         <module>pqc-jwe</module>
         <module>pqc-clientpolicy</module>
         <module>pqc-webauthn</module>
+        <module>pqc-bench</module>
         <module>pqc-dist</module>
     </modules>
 
