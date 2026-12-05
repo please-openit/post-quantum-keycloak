@@ -32,6 +32,7 @@
         <module>pqc-jws</module>
         <module>pqc-jwe</module>
         <module>pqc-clientpolicy</module>
+        <module>pqc-webauthn</module>
         <module>pqc-dist</module>
     </modules>
 
@@ -134,6 +135,17 @@
                 <groupId>${project.groupId}</groupId>
                 <artifactId>pqc-clientpolicy</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>pqc-webauthn</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.fasterxml.jackson.dataformat</groupId>
+                <artifactId>jackson-dataformat-cbor</artifactId>
+                <version>${jackson.version}</version>
+                <scope>provided</scope>
             </dependency>
             <dependency>
                 <groupId>org.bouncycastle</groupId>

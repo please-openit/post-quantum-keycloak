@@ -161,7 +161,7 @@ Point de vigilance : en base64url, une signature ML-DSA-87 fait ~6,2 Ko, une SLH
 | Client policies | executors | « PQ obligatoire », « hybride obligatoire » | — |
 | JWE (ID token, userinfo, JARM, request object) | `CekManagementProvider` + `JWEAlgorithmProviderLocator` | `HPKE-8-KE`, `HPKE-9-KE`, `HPKE-10-KE`, `HPKE-12-KE`, `HPKE-13-KE` ; mode intégré `HPKE-8/9/10/12/13` en bibliothèque ; FrodoKEM-976/1344 expérimental (`HPKE-X-FRODO*-KE`) | Colle HPKE maison (key schedule à une étape de hpke-hpke-06, hybrides QSF de hpke-pq-05 / concrete-hybrid-kems) sur ML-KEM, X-Wing, P-256/P-384, SHAKE256 et SHA3-256 de BC, AES-GCM du JDK ([ADR 0011](../architecture/0011-jwe-hpke-implementation.md)) |
 | SAML (XMLDSig) | patch saml-core + Santuario | ML-DSA-44/65/87, SLH-DSA | URIs draft-eastlake-11 |
-| WebAuthn | patch core + webauthn4j 0.32 | ML-DSA-44/65/87 | webauthn4j |
+| WebAuthn | SPI autonome `pqc-webauthn` (authenticator, action requise, type de credential) | ML-DSA-44/65/87 (COSE -48/-49/-50) | Cérémonies WebAuthn L3 écrites d'après la spécification, ML-DSA du JDK, CBOR Jackson 2 ([ADR 0003](../architecture/0003-webauthn-hors-core.md)) |
 | TLS | JDK 25.0.5 / Envoy 1.40 | X25519MLKEM768, SecP384r1MLKEM1024 | JDK, BoringSSL |
 | Hachage de mots de passe, HMAC, AES | inchangé | PBKDF2-SHA512 / Argon2, HS512, AES-256 | Déjà résistants (Grover → 128 bits effectifs pour 256 bits) |
 

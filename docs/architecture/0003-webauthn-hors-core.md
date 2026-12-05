@@ -26,3 +26,13 @@ Les credentials sont stockés avec le type `webauthn-pqc`, séparé des passkeys
   flags UP/UV, compteur, format d'attestation.
 - Pas d'interopérabilité avec la politique WebAuthn native de Keycloak. Les deux mécanismes coexistent.
 - À réévaluer quand Keycloak passera à Jackson 3 (Keycloak 27).
+
+## Mise en œuvre
+
+- `PqcWebAuthn` implémente les cérémonies sans dépendance Keycloak : client data, authenticator data, clé COSE AKP,
+  attestations `none` et `packed` auto-attestée, assertion et compteur. `Cbor` mesure la longueur d'un élément CBOR
+  (longueurs définies seulement), et Jackson CBOR décode les maps.
+- L'authenticator demande un utilisateur déjà identifié, donc derrière un premier facteur. La connexion sans nom
+  d'utilisateur n'est pas proposée.
+- Les tests sont `PqcWebAuthnTest` (unitaires) et `18-webauthn-pqc` (e2e, authentificateur logiciel injecté dans
+  Puppeteer). Voir le [guide](../guides/webauthn-pqc.md).
