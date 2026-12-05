@@ -5,6 +5,10 @@ signatures ML-DSA, SLH-DSA et composites, chiffrement JWE par KEM (ML-KEM, X-Win
 
 Projet please-open.it pour l'offre Keycloak managée de Clever Cloud.
 
+Présentation, chiffres et retours d'expérience : article
+[Keycloak post-quantique](https://blog.please-open.it/fr/posts/keycloak-post-quantum/)
+([version anglaise](https://blog.please-open.it/posts/keycloak-post-quantum/)).
+
 ## Prérequis
 
 - JDK 21+ et Maven 3.9 pour compiler (le runtime de l'image est JDK 25.0.5)
