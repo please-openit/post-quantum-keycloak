@@ -113,14 +113,28 @@ tls_params:
   l'image, crée le secret TLS à partir de la PKI de test, puis applique les manifestes.
 
 ```bash
-make image certs && deploy/k8s/kind-up.sh
-openssl s_client -connect localhost:10443 -CAfile deploy/compose/tls/out/ca.pem -groups X25519MLKEM768 </dev/null | grep 'Negotiated TLS1.3 group'
+make image k8s-up   # cluster kind, Envoy Gateway, Keycloak, Gateway sur https://localhost:10443
+make k8s-e2e        # e2e/k8s/envoy-gateway.test.js
+make k8s-down       # supprime le cluster
 ```
 
-Prérequis : kind, kubectl et helm. **Cette partie n'est pas couverte par les tests automatisés du dépôt**, car kind
-n'était pas installé dans l'environnement de développement. Les manifestes sont validés syntaxiquement, et la
-`ClientTrafficPolicy` transmet `ecdhCurves` tel quel à la même configuration BoringSSL que l'Envoy du compose, qui,
-elle, est testée.
+Prérequis : kind, kubectl et helm. Le test `e2e/k8s/envoy-gateway.test.js` est rangé hors de `e2e/tests/`, pour que
+`make e2e` ne dépende pas de kind. Il vérifie :
+
+- que X25519MLKEM768 est négocié ;
+- que le serveur l'impose même quand le client propose X25519 en premier, comme Envoy dans le compose et à
+  l'inverse du JDK ;
+- le repli classique X25519 et P-384 ;
+- le refus des groupes absents de `ecdhCurves` (MLKEM1024, SecP384r1MLKEM1024) ;
+- l'émetteur HTTPS publié par Keycloak derrière le Gateway ;
+- un access token composite `ML-DSA-87-ES384` accepté par userinfo à travers le Gateway.
+
+Versions vérifiées : kind v0.33.0 (Kubernetes 1.37.0), Envoy Gateway v1.6.0, qui déploie le proxy
+`envoyproxy/envoy:distroless-v1.36.2`.
+
+**La `ClientTrafficPolicy` est indispensable.** Sans elle, le proxy déployé par Envoy Gateway v1.6.0 ne propose aucun
+groupe hybride. Un client qui n'offre que X25519MLKEM768 échoue alors au handshake, et un client qui offre les deux
+obtient X25519. Ce comportement a été vérifié en supprimant la politique.
 
 ## Vérifier un déploiement
 

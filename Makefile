@@ -1,7 +1,7 @@
 # Build, run and test the Keycloak PQC distribution.
 COMPOSE := docker compose -f deploy/compose/docker-compose.yml
 
-.PHONY: build patches image certs up down e2e test unit logs bench
+.PHONY: build patches image certs up down e2e test unit logs bench k8s-up k8s-e2e k8s-down
 
 ## Unit tests and provider jars
 build:
@@ -33,6 +33,16 @@ logs:
 
 e2e:
 	cd e2e && npm ci --silent && npm test
+
+## Envoy Gateway on kind (deploy/k8s): needs kind, kubectl, helm and `make image`; HTTPS on localhost:10443
+k8s-up: certs
+	deploy/k8s/kind-up.sh
+
+k8s-e2e:
+	cd e2e && npm ci --silent && KEYCLOAK_URL=https://localhost:10443 NODE_EXTRA_CA_CERTS=$(CURDIR)/deploy/compose/tls/out/ca.pem npm run test:k8s
+
+k8s-down:
+	kind delete cluster --name keycloak-pqc
 
 ## Full pipeline: unit tests, image, fresh stack, end-to-end tests
 test: unit image

@@ -4,7 +4,8 @@
   "type": "module",
   "description": "End-to-end tests of the Keycloak PQC extensions: Puppeteer drives the browser, tokens are verified with independent JavaScript implementations.",
   "scripts": {
-    "test": "node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec \"tests/**/*.test.js\""
+    "test": "node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec \"tests/**/*.test.js\"",
+    "test:k8s": "node --test --test-concurrency=1 --test-timeout=180000 --test-reporter=spec \"k8s/**/*.test.js\""
   },
   "engines": {
     "node": ">=22"

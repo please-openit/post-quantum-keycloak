@@ -24,6 +24,7 @@ make image       # construit please-open-it/keycloak-pqc:26.8.2
 make up          # postgres + keycloak sur http://localhost:8080 (admin/admin, valeurs de test)
 make e2e         # suite Puppeteer
 make bench       # latences et tailles sur le JDK de l'image (docs/benchmarks/resultats.md)
+make k8s-up k8s-e2e  # Envoy Gateway sur kind, TLS hybride sur https://localhost:10443 (kind, kubectl, helm)
 make down
 ```
 

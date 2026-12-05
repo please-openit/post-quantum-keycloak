@@ -24,4 +24,4 @@ kubectl apply -f gateway.yaml
 kubectl -n keycloak-pqc rollout status deploy/keycloak --timeout=300s
 kubectl -n keycloak-pqc wait gateway/keycloak --for=condition=Programmed --timeout=120s
 
-echo "Probe: openssl s_client -connect localhost:10443 -CAfile ../compose/tls/out/ca.pem -groups X25519MLKEM768 </dev/null | grep 'Negotiated TLS1.3 group'"
+echo "Gateway ready on https://localhost:10443 (test CA: deploy/compose/tls/out/ca.pem). Tests: make k8s-e2e"
