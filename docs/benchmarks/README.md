@@ -1,57 +1,55 @@
-# Mesures : latences et tailles
+# Measurements: latencies and sizes
 
-Deux sources de mesures, reproductibles :
+Two reproducible sources of measurements:
 
-| Commande | Ce qu'elle mesure | Résultat |
+| Command | What it measures | Result |
 |---|---|---|
-| `make bench` | Latence de génération, signature, vérification, encapsulation et décapsulation ; tailles des clés, JWS, JWK et JWE. Code `pqc-common`, JVM de l'image (Temurin 25.0.5) | [`resultats.md`](resultats.md) |
-| `e2e/tests/20-sizes.test.js` (dans `make e2e`) | Tailles des artefacts produits par un vrai Keycloak (tokens, JWKS, URL de logout, cookies), et codes HTTP obtenus face aux limites de Keycloak | `e2e/reports/sizes.md`, recopié ci-dessous |
+| `make bench` | Latency of key generation, signing, verification, encapsulation and decapsulation; sizes of keys, JWS, JWK and JWE. `pqc-common` code, image JVM (Temurin 25.0.5) | [`results.md`](results.md) |
+| `e2e/tests/20-sizes.test.js` (in `make e2e`) | Sizes of the artefacts produced by a real Keycloak (tokens, JWKS, logout URL, cookies), and HTTP status codes against Keycloak's limits | `e2e/reports/sizes.md`, copied below |
 
-**Méthode.** `pqc-bench` n'est pas JMH : le processeur d'annotations de JMH ne fait pas partie du build. Chaque
-opération est chauffée pendant la moitié du budget (1,5 s par défaut), puis chronométrée appel par appel avec
-`System.nanoTime()` jusqu'à épuisement du budget. Le tableau donne la médiane et le 95ᵉ centile. Cette méthode suffit
-pour comparer les algorithmes entre eux sur une même machine, pas pour publier des chiffres absolus à la
-microseconde. Les mesures de référence ont été faites sur un poste de développement Apple Silicon (Docker Desktop,
-Linux aarch64, 10 cœurs visibles). Sur un serveur x86-64, les ordres de grandeur sont les mêmes, mais les
-rapports peuvent varier.
+**Method.** `pqc-bench` is not JMH: JMH's annotation processor is not part of the build. Each operation is warmed up
+for half of the budget (1.5 s by default), then timed call by call with `System.nanoTime()` until the budget runs out.
+The table gives the median and the 95th percentile. This method is good enough to compare algorithms with each other on
+the same machine, not to publish absolute figures to the microsecond. The reference measurements were taken on an Apple
+Silicon development machine (Docker Desktop, Linux aarch64, 10 visible cores). On an x86-64 server, the orders of
+magnitude are the same, but the ratios may vary.
 
-## Latences
+## Latencies
 
-Chiffres complets dans [`resultats.md`](resultats.md). Médianes par opération, sur un cœur :
+Full figures in [`results.md`](results.md). Medians per operation, on one core:
 
-| Opération | Classique | Post-quantique |
+| Operation | Classical | Post-quantum |
 |---|---|---|
-| Signer un token | RS256 583 µs, ES256 86 µs, ES384 552 µs | ML-DSA-44 67 µs, ML-DSA-87 139 µs, **ML-DSA-87-ES384 410 µs**, SLH-DSA-128s 409 ms |
-| Vérifier un token | RS256 24 µs, ES256 299 µs, ES384 1 009 µs | ML-DSA-44 25 µs, ML-DSA-87 63 µs, **ML-DSA-87-ES384 264 µs**, SLH-DSA-128s 387 µs |
-| Générer une clé de realm | RSA-2048 45 ms | ML-DSA-87 109 µs, ML-DSA-87-ES384 738 µs, SLH-DSA-128s 128 ms |
-| Chiffrer vers le client (encapsulation) | — | ML-KEM-1024 33 µs, X-Wing 83 µs, **ML-KEM-1024 + P-384 614 µs**, FrodoKEM-1344-SHAKE 7,5 ms |
-| Déchiffrer un request object (décapsulation) | — | ML-KEM-1024 71 µs, **ML-KEM-1024 + P-384 628 µs**, FrodoKEM-976-SHAKE 10 ms, FrodoKEM-1344-AES 30 ms |
+| Sign a token | RS256 583 µs, ES256 86 µs, ES384 552 µs | ML-DSA-44 67 µs, ML-DSA-87 139 µs, **ML-DSA-87-ES384 410 µs**, SLH-DSA-128s 409 ms |
+| Verify a token | RS256 24 µs, ES256 299 µs, ES384 1,009 µs | ML-DSA-44 25 µs, ML-DSA-87 63 µs, **ML-DSA-87-ES384 264 µs**, SLH-DSA-128s 387 µs |
+| Generate a realm key | RSA-2048 45 ms | ML-DSA-87 109 µs, ML-DSA-87-ES384 738 µs, SLH-DSA-128s 128 ms |
+| Encrypt to the client (encapsulation) | — | ML-KEM-1024 33 µs, X-Wing 83 µs, **ML-KEM-1024 + P-384 614 µs**, FrodoKEM-1344-SHAKE 7.5 ms |
+| Decrypt a request object (decapsulation) | — | ML-KEM-1024 71 µs, **ML-KEM-1024 + P-384 628 µs**, FrodoKEM-976-SHAKE 10 ms, FrodoKEM-1344-AES 30 ms |
 
-À retenir :
+Takeaways:
 
-- **ML-DSA ne coûte rien en CPU.** Avec l'implémentation native du JDK 25 (provider `SUN`), ML-DSA-87 signe
-  quatre fois plus vite que RS256 et vérifie presque aussi vite. La génération de clé est quasi instantanée, là où
-  RSA-2048 prend 45 ms.
-- **Le défaut composite `ML-DSA-87-ES384` coûte celui de sa moitié ECDSA.** Il reste plus rapide que RS256 en
-  signature. La composante ECDSA passe par BouncyCastle, qui est ici plus rapide que l'implémentation P-384 du JDK
-  (ES384 seul : 1 ms en vérification).
-- Environ 2 400 signatures composites par seconde et par cœur. C'est très en dessous des autres coûts d'un login :
-  le hachage du mot de passe à lui seul pèse des dizaines de millisecondes.
-- **SLH-DSA signe en 0,4 à 0,7 s (variantes « s »).** Ce n'est pas utilisable pour signer des tokens à la volée, et
-  ça limite un realm à quelques tokens par seconde et par cœur. La vérification reste rapide (moins de 2 ms). Ces
-  algorithmes sont réservés à des signatures rares.
-- **KEM** : ML-KEM et X-Wing sont négligeables. L'hybride par défaut `HPKE-10-KE` est dominé par l'ECDH P-384
-  (0,6 ms). FrodoKEM coûte 10 à 30 ms par déchiffrement, parce que la paire de clés est régénérée à partir de la
-  graine à chaque usage (ADR 0012). C'est 150 à 400 fois ML-KEM, acceptable pour des request objects chiffrés
-  occasionnels, mais c'est un levier de déni de service si un endpoint accepte des JWE FrodoKEM non authentifiés.
-- Les variantes SHAKE de FrodoKEM sont 1,5 fois plus rapides que les variantes AES sur ARM, où le JDK n'accélère
-  pas l'AES utilisé par BouncyCastle pour l'expansion de matrice. Sur x86-64 avec AES-NI, l'écart peut s'inverser.
+- **ML-DSA costs nothing in CPU.** With the JDK 25 native implementation (`SUN` provider), ML-DSA-87 signs four times
+  faster than RS256 and verifies almost as fast. Key generation is almost instantaneous, where RSA-2048 takes 45 ms.
+- **The `ML-DSA-87-ES384` composite default costs what its ECDSA half costs.** It is still faster than RS256 at
+  signing. The ECDSA component goes through BouncyCastle, which is faster here than the JDK's P-384 implementation
+  (ES384 alone: 1 ms to verify).
+- About 2,400 composite signatures per second and per core. That is far below the other costs of a sign-in: password
+  hashing alone weighs tens of milliseconds.
+- **SLH-DSA signs in 0.4 to 0.7 s ("s" variants).** This is not usable to sign tokens on the fly, and it caps a realm
+  at a few tokens per second and per core. Verification stays fast (under 2 ms). These algorithms are meant for rare
+  signatures.
+- **KEMs**: ML-KEM and X-Wing are negligible. The `HPKE-10-KE` hybrid default is dominated by the P-384 ECDH (0.6 ms).
+  FrodoKEM costs 10 to 30 ms per decryption, because the key pair is regenerated from the seed on every use
+  (ADR 0012). That is 150 to 400 times ML-KEM, acceptable for occasional encrypted request objects, but a
+  denial-of-service lever if an endpoint accepts unauthenticated FrodoKEM JWEs.
+- The SHAKE variants of FrodoKEM are 1.5 times faster than the AES variants on ARM, where the JDK does not accelerate
+  the AES that BouncyCastle uses for the matrix expansion. On x86-64 with AES-NI, the gap may reverse.
 
-## Tailles et limites HTTP
+## Sizes and HTTP limits
 
-Mesurées sur Keycloak 26.8.2 (realm de test, access token avec les scopes par défaut, en caractères) :
+Measured on Keycloak 26.8.2 (test realm, access token with the default scopes, in characters):
 
-| Algorithme | Access token | ID token | Refresh token | Entrée JWKS | URL de logout GET | userinfo | logout GET | logout POST |
+| Algorithm | Access token | ID token | Refresh token | JWKS entry | GET logout URL | userinfo | GET logout | POST logout |
 |---|--:|--:|--:|--:|--:|:-:|:-:|:-:|
 | `RS256` | 1371 | 1030 | 713 | 1475 | 1112 | 200 | 200 | 200 |
 | `ES384` | 1157 | 829 | 713 | 246 | 911 | 200 | 200 | 200 |
@@ -63,39 +61,37 @@ Mesurées sur Keycloak 26.8.2 (realm de test, access token avec les scopes par d
 | `SLH-DSA-SHA2-256s` | 40800 | 40471 | 745 | 40350 | 40565 | 200 | 414 | 200 |
 | `SLH-DSA-SHAKE-256f` | 67556 | 67225 | 748 | 67107 | 67320 | 431 | 414 | 200 |
 
-Keycloak 26.8.2 fixe ses propres limites Quarkus (`application.properties` du serveur) :
+Keycloak 26.8.2 sets its own Quarkus limits (the server's `application.properties`):
 
-| Limite | Valeur | Conséquence mesurée |
+| Limit | Value | Measured consequence |
 |---|--:|---|
-| `quarkus.http.limits.max-initial-line-length` | 32 779 o | Le logout GET avec `id_token_hint` échoue en **414** à partir de SLH-DSA-256s (URL de 40 Ko) |
-| `quarkus.http.limits.max-header-size` | 65 535 o | Un access token SLH-DSA-SHAKE-256f (67 Ko) est refusé en **431** sur userinfo |
-| `quarkus.http.limits.max-form-attribute-size` | 131 072 o | Le logout POST passe pour tous les algorithmes |
+| `quarkus.http.limits.max-initial-line-length` | 32,779 B | GET logout with `id_token_hint` fails with **414** from SLH-DSA-256s onwards (40 KB URL) |
+| `quarkus.http.limits.max-header-size` | 65,535 B | An SLH-DSA-SHAKE-256f access token (67 KB) is refused with **431** on userinfo |
+| `quarkus.http.limits.max-form-attribute-size` | 131,072 B | POST logout works for every algorithm |
 
-À retenir :
+Takeaways:
 
-- **ML-DSA et les composites passent partout.** Un access token `ML-DSA-87-ES384` (défaut du projet) fait environ
-  7,4 Ko, soit 5,4 fois un token RS256. Il tient dans la limite de 8 Ko par ligne d'en-tête de nombreux proxys
-  (`large_client_header_buffers 4 8k` de nginx, par exemple), mais avec peu de marge : `Authorization: Bearer ` plus
-  le token donnent environ 7,4 Ko.
-- **SLH-DSA-128s (11,5 Ko)** dépasse ces 8 Ko : il faut relever la limite du proxy.
-- **SLH-DSA de niveau 5 n'est pas fait pour des tokens.** Les tokens SLH-DSA-256s cassent le logout GET, et ceux
-  de SLH-DSA-256f dépassent la limite d'en-têtes de Keycloak lui-même. Ces algorithmes servent aux clés racines,
-  aux signatures longue durée et aux métadonnées, pas aux tokens d'accès (voir le
-  [guide SLH-DSA](../guides/signatures-slh-dsa.md)).
-- **Le refresh token ne grossit pas.** Il est signé par la clé interne HS512 du realm, quel que soit l'algorithme
-  choisi. Le cookie de session `KEYCLOAK_IDENTITY` est dans le même cas (vérifié par le test e2e). Les cookies du
-  navigateur ne changent donc pas de taille.
-- **L'entrée JWKS est dominée par `x5c`.** Keycloak publie le certificat auto-signé de la clé, lui-même signé avec
-  le même algorithme : clé publique, plus signature, plus enveloppe X.509. Une entrée ML-DSA-87 fait 13,5 Ko, contre
-  3,5 Ko pour la seule JWK.
+- **ML-DSA and composites fit everywhere.** An `ML-DSA-87-ES384` access token (project default) is about 7.4 KB, 5.4
+  times an RS256 token. It fits within the 8 KB header line limit of many proxies (`large_client_header_buffers 4 8k`
+  in nginx, for example), but with little margin: `Authorization: Bearer ` plus the token comes to about 7.4 KB.
+- **SLH-DSA-128s (11.5 KB)** exceeds those 8 KB: the proxy limit has to be raised.
+- **Level 5 SLH-DSA is not meant for tokens.** SLH-DSA-256s tokens break GET logout, and SLH-DSA-256f tokens exceed
+  Keycloak's own header limit. These algorithms are for root keys, long-term signatures and metadata, not for access
+  tokens (see the [SLH-DSA guide](../guides/signatures-slh-dsa.md)).
+- **The refresh token does not grow.** It is signed by the realm's internal HS512 key, whatever the algorithm chosen.
+  The `KEYCLOAK_IDENTITY` session cookie is in the same situation (checked by the e2e test). Browser cookies therefore
+  keep their size.
+- **The JWKS entry is dominated by `x5c`.** Keycloak publishes the key's self-signed certificate, itself signed with
+  the same algorithm: public key, plus signature, plus X.509 envelope. An ML-DSA-87 entry is 13.5 KB, against 3.5 KB
+  for the JWK alone.
 
-## Recommandations de configuration
+## Configuration recommendations
 
-| Composant | Réglage | Valeur conseillée |
+| Component | Setting | Recommended value |
 |---|---|---|
-| Keycloak | Aucun pour ML-DSA et les composites | Limites par défaut suffisantes |
-| Clients (RP) | Logout RP-initiated | Préférer **POST** (`id_token_hint` en formulaire) dès qu'on dépasse ML-DSA |
-| Envoy | `max_request_headers_kb` | 60 Ko par défaut, suffisant. Le compose du dépôt met 96 Ko |
-| nginx | `large_client_header_buffers` | `4 16k` pour ML-DSA et les composites, `4 32k` pour SLH-DSA-128s |
-| Serveurs de ressources (Quarkus, Spring, Node) | Taille maximale des en-têtes | Au moins 16 Ko. Node accepte 16 Ko par défaut (`--max-http-header-size`), Tomcat 8 Ko (`maxHttpHeaderSize`, à relever) |
-| Cookies applicatifs | Stocker un token dans un cookie | À éviter : un cookie est limité à 4 Ko par les navigateurs |
+| Keycloak | None for ML-DSA and composites | Default limits are enough |
+| Clients (RP) | RP-initiated logout | Prefer **POST** (`id_token_hint` in a form) beyond ML-DSA |
+| Envoy | `max_request_headers_kb` | 60 KB by default, enough. The repository's compose stack sets 96 KB |
+| nginx | `large_client_header_buffers` | `4 16k` for ML-DSA and composites, `4 32k` for SLH-DSA-128s |
+| Resource servers (Quarkus, Spring, Node) | Maximum header size | At least 16 KB. Node accepts 16 KB by default (`--max-http-header-size`), Tomcat 8 KB (`maxHttpHeaderSize`, to be raised) |
+| Application cookies | Storing a token in a cookie | Avoid it: browsers limit a cookie to 4 KB |

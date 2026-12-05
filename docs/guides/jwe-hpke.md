@@ -1,93 +1,91 @@
-# Chiffrement JWE post-quantique (HPKE)
+# Post-quantum JWE encryption (HPKE)
 
-Keycloak chiffre ID tokens, réponses userinfo et réponses d'autorisation (JARM) vers la clé publique du client, et
-déchiffre les request objects que les clients chiffrent vers le realm. Ce module ajoute les algorithmes JWE HPKE à KEM
-post-quantique de draft-ietf-jose-hpke-pq-pqt-02, en mode *Key Encryption*
+Keycloak encrypts ID tokens, userinfo responses and authorization responses (JARM) to the client's public key, and
+decrypts the request objects that clients encrypt to the realm. This module adds the JWE HPKE algorithms with a
+post-quantum KEM of draft-ietf-jose-hpke-pq-pqt-02, in *Key Encryption* mode
 ([ADR 0005](../architecture/0005-jwe-hpke-mode-key-encryption.md), [ADR 0011](../architecture/0011-jwe-hpke-implementation.md)).
 
-| `alg` | KEM | Niveau | `ek` (o) | Remarque |
+| `alg` | KEM | Level | `ek` (B) | Note |
 |---|---|---|---|---|
-| **`HPKE-10-KE`** | ML-KEM-1024 + P-384 | 5 | 1 665 | **Défaut du projet** (hybride, CNSA 2.0 pour la partie PQ) |
-| `HPKE-8-KE` | ML-KEM-768 + P-256 | 3 | 1 153 | Hybride |
-| `HPKE-9-KE` | X-Wing (ML-KEM-768 + X25519) | 3 | 1 120 | Hybride, le plus compact |
-| `HPKE-13-KE` | ML-KEM-1024 | 5 | 1 568 | PQ seul |
-| `HPKE-12-KE` | ML-KEM-768 | 3 | 1 088 | PQ seul |
-| `HPKE-X-FRODO1344-SHAKE-KE`, `HPKE-X-FRODO1344-AES-KE` | FrodoKEM-1344 | 5 | 21 696 | **Expérimental**, réseaux non structurés |
-| `HPKE-X-FRODO976-SHAKE-KE`, `HPKE-X-FRODO976-AES-KE` | FrodoKEM-976 | 3 | 15 792 | **Expérimental** |
+| **`HPKE-10-KE`** | ML-KEM-1024 + P-384 | 5 | 1,665 | **Project default** (hybrid, CNSA 2.0 for the PQ part) |
+| `HPKE-8-KE` | ML-KEM-768 + P-256 | 3 | 1,153 | Hybrid |
+| `HPKE-9-KE` | X-Wing (ML-KEM-768 + X25519) | 3 | 1,120 | Hybrid, the most compact |
+| `HPKE-13-KE` | ML-KEM-1024 | 5 | 1,568 | PQ only |
+| `HPKE-12-KE` | ML-KEM-768 | 3 | 1,088 | PQ only |
+| `HPKE-X-FRODO1344-SHAKE-KE`, `HPKE-X-FRODO1344-AES-KE` | FrodoKEM-1344 | 5 | 21,696 | **Experimental**, unstructured lattices |
+| `HPKE-X-FRODO976-SHAKE-KE`, `HPKE-X-FRODO976-AES-KE` | FrodoKEM-976 | 3 | 15,792 | **Experimental** |
 
-Tous utilisent HPKE avec SHAKE256 et AES-256-GCM pour chiffrer la CEK. Le contenu est chiffré avec le `enc` choisi
-(`A256GCM` recommandé ; `A128CBC-HS256` etc. fonctionnent aussi). L'en-tête protégé porte `ek`, le secret encapsulé ;
-il est donc authentifié par l'AEAD du contenu.
+All of them use HPKE with SHAKE256 and AES-256-GCM to encrypt the CEK. The content is encrypted with the chosen `enc`
+(`A256GCM` recommended; `A128CBC-HS256` etc. also work). The protected header carries `ek`, the encapsulated secret;
+it is therefore authenticated by the content AEAD.
 
-## FrodoKEM (expérimental)
+## FrodoKEM (experimental)
 
-Ces algorithmes servent l'alternative « hors réseaux structurés » recommandée par le CIRG, la BSI et l'ANSSI
-([ADR 0012](../architecture/0012-jwe-frodokem.md)). Leurs identifiants sont **privés au projet** (aucun
-enregistrement IETF), et un client doit utiliser `pqc-common` ou réimplémenter la construction de l'ADR. Côté realm, la
-clé `hpke-generated` ne stocke que sa graine de 32 octets : la clé privée FrodoKEM (43 Ko) ne tiendrait pas dans la
-configuration d'un composant. La paire de clés est régénérée de façon déterministe.
+These algorithms provide the "outside structured lattices" alternative recommended by the CIRG, the BSI and ANSSI
+([ADR 0012](../architecture/0012-jwe-frodokem.md)). Their identifiers are **private to the project** (no IETF
+registration), and a client has to use `pqc-common` or reimplement the construction of the ADR. On the realm side, the
+`hpke-generated` key only stores its 32-byte seed: the FrodoKEM private key (43 KB) would not fit in a component's
+configuration. The key pair is regenerated deterministically.
 
-Les tailles sont importantes :
+The sizes are large:
 
-- environ 29 Ko par clé dans le JWKS ;
-- ID token chiffré : 29 Ko ou plus ;
-- request object chiffré : environ 30 Ko, à envoyer en POST, par PAR ou par `request_uri`.
+- about 29 KB per key in the JWKS;
+- encrypted ID token: 29 KB or more;
+- encrypted request object: about 30 KB, to be sent with POST, PAR or `request_uri`.
 
-AES et SHAKE ne diffèrent que par la génération de la matrice publique. SHAKE est plus rapide sans AES-NI, AES l'est
-avec.
+AES and SHAKE only differ in how the public matrix is generated. SHAKE is faster without AES-NI, AES is faster with it.
 
-## Chiffrer les tokens vers un client
+## Encrypting tokens to a client
 
-1. Le client publie une clé AKP de chiffrement dans son JWKS (`jwks.url` ou `jwks.string`) :
+1. The client publishes an AKP encryption key in its JWKS (`jwks.url` or `jwks.string`):
 
    ```json
-   { "kty": "AKP", "alg": "HPKE-10-KE", "use": "enc", "kid": "…", "pub": "<clé publique HPKE, base64url>" }
+   { "kty": "AKP", "alg": "HPKE-10-KE", "use": "enc", "kid": "…", "pub": "<HPKE public key, base64url>" }
    ```
 
-   `pub` est la sérialisation HPKE de la clé publique (pour les hybrides : clé ML-KEM ‖ point non compressé) ;
-   la clé privée côté client est une graine (`priv`, 32 octets pour les hybrides et X-Wing, 64 pour ML-KEM).
-2. *Clients → client → Advanced → Fine grain OpenID Connect configuration* :
-   - *ID token encryption key management algorithm* : `HPKE-10-KE` ;
-   - *ID token encryption content encryption algorithm* : `A256GCM` ;
-   - idem pour userinfo (signature **et** chiffrement : le userinfo est un JWS imbriqué dans le JWE) et pour les
-     réponses d'autorisation (JARM).
+   `pub` is the HPKE serialization of the public key (for hybrids: ML-KEM key ‖ uncompressed point); the client's
+   private key is a seed (`priv`, 32 bytes for hybrids and X-Wing, 64 for ML-KEM).
+2. *Clients → client → Advanced → Fine grain OpenID Connect configuration*:
+   - *ID token encryption key management algorithm*: `HPKE-10-KE`;
+   - *ID token encryption content encryption algorithm*: `A256GCM`;
+   - same for userinfo (signature **and** encryption: userinfo is a JWS nested in the JWE) and for authorization
+     responses (JARM).
 
-L'access token reste un JWT signé (il est destiné aux serveurs de ressources, pas au client).
+The access token stays a signed JWT (it is meant for resource servers, not for the client).
 
-## Request objects chiffrés vers le realm
+## Request objects encrypted to the realm
 
-1. Ajouter une clé de realm *hpke-generated* (*Realm settings → Keys → Add provider*), algorithme `HPKE-10-KE`. Elle
-   apparaît dans `/protocol/openid-connect/certs` avec `use: enc`.
-2. Sur le client : *Request object encryption algorithm* `HPKE-10-KE`, *Request object content encryption algorithm*
-   `A256GCM`, et un algorithme de signature (par exemple `ML-DSA-65`).
-3. Le client signe le request object puis le chiffre vers la clé `enc` du JWKS du realm (`kid` dans l'en-tête).
-   Un request object chiffré fait facilement 8 à 10 Ko : l'envoyer en **POST** sur l'endpoint d'autorisation, par
-   PAR ou par `request_uri` (une URL GET de cette taille dépasse la limite de ligne de requête de Quarkus et de la plupart
-   des proxys).
+1. Add an *hpke-generated* realm key (*Realm settings → Keys → Add provider*), algorithm `HPKE-10-KE`. It shows up in
+   `/protocol/openid-connect/certs` with `use: enc`.
+2. On the client: *Request object encryption algorithm* `HPKE-10-KE`, *Request object content encryption algorithm*
+   `A256GCM`, and a signature algorithm (for example `ML-DSA-65`).
+3. The client signs the request object, then encrypts it to the `enc` key of the realm's JWKS (`kid` in the header).
+   An encrypted request object easily reaches 8 to 10 KB: send it with **POST** to the authorization endpoint, through
+   PAR or with `request_uri` (a GET URL of that size exceeds the request line limit of Quarkus and of most proxies).
 
-**Attention : comportement amont.** `request.object.encryption.alg` ne rend pas le chiffrement obligatoire. Keycloak
-vérifie l'algorithme *si* le request object est un JWE, mais accepte toujours un request object seulement signé. Le
-test e2e `15-jwe-hpke` fige ce comportement. Pour exiger la confidentialité, il faut aujourd'hui un contrôle côté client
-ou une évolution de Keycloak.
+**Warning: upstream behaviour.** `request.object.encryption.alg` does not make encryption mandatory. Keycloak checks
+the algorithm *if* the request object is a JWE, but always accepts a request object that is only signed. The
+`15-jwe-hpke` e2e test pins this behaviour. Requiring confidentiality currently takes a client-side control or a change
+in Keycloak.
 
-## Vérification indépendante
+## Independent verification
 
-- `e2e/lib/hpke.js` : HPKE et JWE HPKE réécrits en JavaScript (KEM de noble, SHAKE de @noble/hashes, AES-GCM de
-  node), validés par les vecteurs des drafts (`06-hpke-vectors`).
-- `15-jwe-hpke` : ID tokens chiffrés avec les cinq algorithmes, déchiffrés en JavaScript puis signature composite
-  vérifiée ; userinfo signé et chiffré (X-Wing) ; request object signé ML-DSA-65 et chiffré vers le realm (appliqué :
-  `login_hint` pré-remplit le formulaire) ; refus d'une clé étrangère, d'un autre algorithme HPKE et d'un chiffré
-  altéré.
-- `16-jwe-frodokem` : ID tokens chiffrés avec les quatre variantes FrodoKEM, plus un request object chiffré vers une
-  clé de realm FrodoKEM-1344. Le KEM tourne sur BouncyCastle via `e2e/tools/FrodoKem.java`, qui réécrit la dérivation
-  de graine. HPKE et le JWE restent en JavaScript. Le test vérifie aussi que la configuration stockée reste sous
-  2000 caractères et que l'API d'administration ne renvoie pas la graine.
-- Côté Java : `FrodoKemHpkeTest` (réponses connues de la dérivation de graine, tailles, rejet implicite), `HpkeTest` (vecteurs hpke-pq et JOSE) et `HpkeKeycloakJweTest` (vecteurs JOSE déchiffrés par la classe
-  `JWE` de Keycloak, tous les `enc`).
+- `e2e/lib/hpke.js`: HPKE and JWE HPKE rewritten in JavaScript (noble KEMs, SHAKE from @noble/hashes, Node AES-GCM),
+  validated by the drafts' vectors (`06-hpke-vectors`).
+- `15-jwe-hpke`: ID tokens encrypted with the five algorithms, decrypted in JavaScript, then composite signature
+  verified; signed and encrypted userinfo (X-Wing); request object signed with ML-DSA-65 and encrypted to the realm
+  (applied: `login_hint` pre-fills the form); refusal of a foreign key, of another HPKE algorithm and of an altered
+  ciphertext.
+- `16-jwe-frodokem`: ID tokens encrypted with the four FrodoKEM variants, plus a request object encrypted to a
+  FrodoKEM-1344 realm key. The KEM runs on BouncyCastle through `e2e/tools/FrodoKem.java`, which rewrites the seed
+  derivation. HPKE and JWE stay in JavaScript. The test also checks that the stored configuration stays under 2000
+  characters and that the admin API does not return the seed.
+- In Java: `FrodoKemHpkeTest` (known answers of the seed derivation, sizes, implicit rejection), `HpkeTest` (hpke-pq
+  and JOSE vectors) and `HpkeKeycloakJweTest` (JOSE vectors decrypted by Keycloak's `JWE` class, every `enc`).
 
-## Utilisation depuis une application Java
+## Use from a Java application
 
-`pqc-common` peut servir de bibliothèque côté client :
+`pqc-common` can be used as a client-side library:
 
 ```java
 HpkeKeys.HpkePrivateKey key = HpkeKeys.generate(HpkeAlgorithm.HPKE_10_KE, new SecureRandom());
@@ -95,10 +93,10 @@ String jwe = HpkeJwe.encrypt(payload, key.publicKey(), kid, "A256GCM", new Secur
 byte[] clear = HpkeJwe.decrypt(jwe, key).plaintext();
 ```
 
-`HpkeJwe` gère aussi le mode intégré (`HPKE-10`, sans `enc`), que Keycloak n'expose pas.
+`HpkeJwe` also handles the integrated mode (`HPKE-10`, without `enc`), which Keycloak does not expose.
 
-## Limites
+## Limitations
 
-- Pas de mode PSK (`psk_id`), pas de suites HPKE classiques (`HPKE-0…7`), pas de JWE JSON multi-destinataires.
-- JARM chiffré : même chemin de code que l'ID token (`TokenCategory.AUTHORIZATION_RESPONSE`), non couvert par un test
-  e2e dédié.
+- No PSK mode (`psk_id`), no classical HPKE suites (`HPKE-0…7`), no multi-recipient JWE JSON.
+- Encrypted JARM: same code path as the ID token (`TokenCategory.AUTHORIZATION_RESPONSE`), not covered by a dedicated
+  e2e test.

@@ -1,6 +1,6 @@
 # Envoy Gateway: HTTPS listener with hybrid post-quantum key exchange in front of Keycloak.
 # The ClientTrafficPolicy sets the TLS 1.3 groups offered by the Envoy proxy (BoringSSL): X25519MLKEM768 first.
-# For a post-quantum only listener, keep [X25519MLKEM768, MLKEM1024] (see docs/guides/tls-hybride.md).
+# For a post-quantum only listener, keep [X25519MLKEM768, MLKEM1024] (see docs/guides/hybrid-tls.md).
 apiVersion: gateway.networking.k8s.io/v1
 kind: GatewayClass
 metadata: { name: keycloak-pqc }

@@ -48,7 +48,7 @@ k8s-down:
 test: unit image
 	$(MAKE) down up e2e
 
-## Latency and size benchmarks on the image JDK 25 (docs/benchmarks/resultats.md); BENCH_BUDGET_MS per operation
+## Latency and size benchmarks on the image JDK 25 (docs/benchmarks/results.md); BENCH_BUDGET_MS per operation
 IMAGE ?= please-open-it/keycloak-pqc:26.8.2
 BENCH_BUDGET_MS ?= 1500
 bench:
@@ -57,4 +57,4 @@ bench:
 	mkdir -p docs/benchmarks
 	docker run --rm -v $(HOME)/.m2:$(HOME)/.m2:ro -v $(CURDIR):$(CURDIR) -w $(CURDIR) --entrypoint java $(IMAGE) \
 	  -Dbench.budgetMs=$(BENCH_BUDGET_MS) -cp pqc-bench/target/classes:$$(cat pqc-bench/target/classpath.txt) \
-	  it.pleaseopen.keycloak.pqc.bench.Bench docs/benchmarks/resultats.md
+	  it.pleaseopen.keycloak.pqc.bench.Bench docs/benchmarks/results.md

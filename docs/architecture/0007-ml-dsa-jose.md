@@ -1,47 +1,47 @@
-# ADR 0007 — ML-DSA en JOSE (RFC 9964) : clés, signature, choix d'implémentation
+# ADR 0007 — ML-DSA in JOSE (RFC 9964): keys, signature, implementation choices
 
-- Statut : accepté
-- Date : 2026-12-05
+- Status: accepted
+- Date: 2026-12-05
 
-## Contexte
+## Context
 
-RFC 9964 définit ML-DSA pour JOSE :
+RFC 9964 defines ML-DSA for JOSE:
 
-- `kty: AKP`, `alg: ML-DSA-44/65/87` ;
-- `pub` = clé publique brute FIPS 204 ;
-- `priv` = graine de 32 octets ;
-- ML-DSA « pur » avec un contexte vide.
+- `kty: AKP`, `alg: ML-DSA-44/65/87`;
+- `pub` = raw FIPS 204 public key;
+- `priv` = 32-byte seed;
+- "pure" ML-DSA with an empty context.
 
-Le JDK 24+ fournit ML-DSA (JEP 497), mais l'import PKCS#8 d'une clé réduite à sa graine dépend de la version du JDK :
-refusé en 24, accepté en 25.
+JDK 24+ provides ML-DSA (JEP 497), but the PKCS#8 import of a key reduced to its seed depends on the JDK version:
+rejected in 24, accepted in 25.
 
-## Décisions
+## Decisions
 
-1. **Primitive.** La signature et la vérification passent par le JDK (provider `SUN`). BouncyCastle n'est utilisé que si
-   le JDK ne fournit pas l'algorithme (`JcaProviders`).
-2. **Graine canonique.** La graine est la seule forme stockée : en base pour les clés générées, en `priv` du JWK pour
-   les clés importées. BouncyCastle l'étend (`ML-DSA.KeyGen_internal`) puis la confie au JDK sous la forme RFC 9881
-   `expandedKey`, acceptée par tous les JDK dotés de ML-DSA. La dérivation est validée par 15 vecteurs NIST ACVP
-   (keyGen) et par l'exemple RFC 9964 A.1.
-3. **kid.** Le `kid` est le thumbprint RFC 7638 sur `{alg, kty, pub}` (RFC 9964 §4), c'est-à-dire la même valeur que
-   le `jkt` d'une preuve DPoP.
-4. **Liaison clé ↔ algorithme.** L'algorithme d'une clé est lu dans son encodage (OID), jamais dans l'en-tête du JWS
-   ni dans le membre `alg` d'un JWK client. Une clé ML-DSA-44 ne vérifie donc jamais un JWS annoncé `ML-DSA-87`.
-   C'est plus strict que le vérifieur EdDSA de Keycloak, qui adopte l'`alg` du JWS quand le JWK n'en a pas.
-5. **`at_hash` / `c_hash`.** OIDC Core lie ces empreintes au hash de l'algorithme JWS, et ML-DSA pur n'en a pas.
-   Choix retenu :
-   - SHA-256 pour ML-DSA-44 (catégorie 2) ;
-   - SHA-384 pour ML-DSA-65 (catégorie 3) ;
-   - SHA-512 pour ML-DSA-87 (catégorie 5).
+1. **Primitive.** Signing and verification go through the JDK (`SUN` provider). BouncyCastle is only used when the JDK
+   does not provide the algorithm (`JcaProviders`).
+2. **Canonical seed.** The seed is the only stored form: in the database for generated keys, in the JWK `priv` for
+   imported keys. BouncyCastle expands it (`ML-DSA.KeyGen_internal`), then hands it to the JDK in the RFC 9881
+   `expandedKey` form, accepted by every JDK that has ML-DSA. The derivation is validated by 15 NIST ACVP vectors
+   (keyGen) and by the RFC 9964 A.1 example.
+3. **kid.** The `kid` is the RFC 7638 thumbprint over `{alg, kty, pub}` (RFC 9964 §4), i.e. the same value as the
+   `jkt` of a DPoP proof.
+4. **Key ↔ algorithm binding.** A key's algorithm is read from its encoding (OID), never from the JWS header nor from
+   the `alg` member of a client JWK. An ML-DSA-44 key therefore never verifies a JWS announced as `ML-DSA-87`.
+   This is stricter than Keycloak's EdDSA verifier, which adopts the JWS `alg` when the JWK has none.
+5. **`at_hash` / `c_hash`.** OIDC Core ties these hashes to the hash of the JWS algorithm, and pure ML-DSA has none.
+   Choice:
+   - SHA-256 for ML-DSA-44 (category 2);
+   - SHA-384 for ML-DSA-65 (category 3);
+   - SHA-512 for ML-DSA-87 (category 5).
 
-   Aucune spécification ne tranche ce point au 2026-12-05. Un RP doit le connaître, et le choix sera aligné si
-   l'OpenID Foundation publie une règle.
-6. **Certificat.** Chaque clé porte un certificat auto-signé ML-DSA publié dans `x5c`, qui sert aussi à SAML. Il est
-   produit par `pqc-keys` avec BouncyCastle PKIX (ADR 0009 §5).
+   No specification settles this point as of 2026-12-05. A relying party has to know it, and the choice will be
+   aligned if the OpenID Foundation publishes a rule.
+6. **Certificate.** Each key carries a self-signed ML-DSA certificate published in `x5c`, which SAML also uses. It is
+   produced by `pqc-keys` with BouncyCastle PKIX (ADR 0009 §5).
 
-## Conséquences
+## Consequences
 
-- Les clés privées (graines) sont stockées en clair dans la configuration des composants, comme les clés RSA
-  générées de Keycloak. L'API d'administration ne les renvoie pas. À couvrir par le chiffrement de la base ou un coffre.
-- Taille d'un token ML-DSA-87 : la signature fait 4 627 octets, soit 6 170 caractères en base64url. Mesures et
-  recommandations : commit benchmarks.
+- Private keys (seeds) are stored in clear in the component configuration, like Keycloak's generated RSA keys. The
+  admin API does not return them. Database encryption or a vault must cover them.
+- Size of an ML-DSA-87 token: the signature is 4,627 bytes, i.e. 6,170 base64url characters. Measurements and
+  recommendations: [benchmarks](../benchmarks/README.md).

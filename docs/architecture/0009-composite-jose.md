@@ -1,41 +1,41 @@
-# ADR 0009 — Signatures composites en JOSE : clés, `at_hash`, certificats, défaut du projet
+# ADR 0009 — Composite signatures in JOSE: keys, `at_hash`, certificates, project default
 
-- Statut : accepté
-- Date : 2026-12-05
-- Complète l'ADR 0006 (primitive BouncyCastle)
+- Status: accepted
+- Date: 2026-12-05
+- Complements ADR 0006 (BouncyCastle primitive)
 
-## Décisions
+## Decisions
 
-1. **Algorithmes.** Les cinq identifiants de draft-ietf-jose-pq-composite-sigs-07 :
-   - `ML-DSA-44-ES256` ;
-   - `ML-DSA-65-ES256` ;
-   - `ML-DSA-65-ES384` ;
-   - `ML-DSA-87-ES384`, **défaut du projet** (catégorie 5, P-384, cohérent avec CNSA 2.0 pendant la transition) ;
+1. **Algorithms.** The five identifiers of draft-ietf-jose-pq-composite-sigs-07:
+   - `ML-DSA-44-ES256`;
+   - `ML-DSA-65-ES256`;
+   - `ML-DSA-65-ES384`;
+   - `ML-DSA-87-ES384`, **project default** (category 5, P-384, consistent with CNSA 2.0 during the transition);
    - `ML-DSA-44-Ed25519`.
-2. **Clés.**
-   - `priv` = graine ML-DSA (32 o) ‖ clé classique : `ECPrivateKey` RFC 5915 de forme fixe, ou graine Ed25519.
-   - `pub` = clé publique ML-DSA ‖ point EC non compressé, ou clé Ed25519.
-   - À l'import, `pub` est **recalculé** à partir de `priv` (KeyGen ML-DSA, Q = d·G, clé publique Ed25519). Le scalaire
-     EC doit être dans [1, n-1] et la courbe de l'`ECPrivateKey` doit correspondre à l'algorithme. Un JWK qui associe la
-     clé privée de l'un à la clé publique d'un autre est refusé.
-3. **Vérification « tout ou rien ».** La signature composite n'est valide que si les deux composantes le sont. Un JWS
-   dont la composante classique a été retirée (repli vers ML-DSA seul) est refusé, ce que testent les tests unitaires
-   et e2e (`userinfo` → 401, `private_key_jwt` refusé). La composante ML-DSA signe `M'` avec `ctx = Label`. Une signature
-   ML-DSA pure de la même clé n'est donc jamais une composante valide (séparation de domaine).
-4. **`at_hash` / `c_hash`.** Hash de la composante classique, comme pour les tokens ES256, ES384 et EdDSA :
-   - SHA-256 : `*-ES256` ;
-   - SHA-384 : `*-ES384` ;
-   - SHA-512 : `*-Ed25519`.
-5. **Certificats.** Les providers `pqc-keys` signent eux-mêmes leurs certificats auto-signés avec BouncyCastle PKIX,
-   sous l'algorithme de la clé (ML-DSA, SLH-DSA ou composite, RFC 9881 / 9909 / 10073). Le patch core 0005 ne couvrait
-   pas les composites et n'est plus sur ce chemin. Il reste dans la série pour les chemins natifs de Keycloak qui
-   appelleraient `CertificateUtilsProvider` avec une clé PQ, et c'est un candidat au retrait.
-6. **Vérification indépendante.** Les tests e2e vérifient les tokens avec une implémentation Node écrite d'après le
-   draft (`e2e/lib/pq.js` : noble ML-DSA avec contexte + `node:crypto`). Elle est elle-même validée par les vecteurs
-   A.1 (`05-composite-vectors`).
+2. **Keys.**
+   - `priv` = ML-DSA seed (32 B) ‖ classical key: fixed-form RFC 5915 `ECPrivateKey`, or Ed25519 seed.
+   - `pub` = ML-DSA public key ‖ uncompressed EC point, or Ed25519 key.
+   - On import, `pub` is **recomputed** from `priv` (ML-DSA KeyGen, Q = d·G, Ed25519 public key). The EC scalar must
+     be in [1, n-1] and the curve of the `ECPrivateKey` must match the algorithm. A JWK that pairs the private key of
+     one key with the public key of another is rejected.
+3. **All-or-nothing verification.** A composite signature is valid only if both components are. A JWS whose classical
+   component was stripped (fallback to ML-DSA alone) is rejected, as the unit and e2e tests check (`userinfo` → 401,
+   `private_key_jwt` rejected). The ML-DSA component signs `M'` with `ctx = Label`. A pure ML-DSA signature of the same
+   key is therefore never a valid component (domain separation).
+4. **`at_hash` / `c_hash`.** Hash of the classical component, as for ES256, ES384 and EdDSA tokens:
+   - SHA-256: `*-ES256`;
+   - SHA-384: `*-ES384`;
+   - SHA-512: `*-Ed25519`.
+5. **Certificates.** The `pqc-keys` providers sign their own self-signed certificates with BouncyCastle PKIX, under
+   the key's algorithm (ML-DSA, SLH-DSA or composite, RFC 9881 / 9909 / 10073). Core patch 0005 did not cover
+   composites and is no longer on this path. It stays in the series for Keycloak's native code paths that would call
+   `CertificateUtilsProvider` with a PQ key, and it is a candidate for removal.
+6. **Independent verification.** The e2e tests verify tokens with a Node implementation written from the draft
+   (`e2e/lib/pq.js`: noble ML-DSA with context + `node:crypto`). That implementation is itself validated by the A.1
+   vectors (`05-composite-vectors`).
 
-## Conséquences
+## Consequences
 
-- Taille : un token `ML-DSA-87-ES384` porte une signature d'environ 4,7 Ko, soit environ 6,3 Ko en base64url.
-  C'est à peine plus qu'en ML-DSA-87 seul.
-- Le draft peut encore évoluer (labels, préfixe). Les vecteurs de test en garderont la trace.
+- Size: an `ML-DSA-87-ES384` token carries a signature of about 4.7 KB, i.e. about 6.3 KB in base64url. That is barely
+  more than ML-DSA-87 alone.
+- The draft may still change (labels, prefix). The test vectors will catch it.

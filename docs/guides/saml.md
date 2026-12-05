@@ -1,78 +1,78 @@
-# SAML 2.0 avec signatures XML post-quantiques (expérimental)
+# SAML 2.0 with post-quantum XML signatures (experimental)
 
-Le patch core 0004 ajoute à Keycloak les méthodes de signature XML ML-DSA et SLH-DSA
-([ADR 0004](../architecture/0004-saml-api-native-santuario.md)). Il les applique aux réponses, aux assertions, aux
-métadonnées et à la validation des requêtes signées par les SP. Les URIs viennent de
-draft-eastlake-rfc9231bis-xmlsec-uris-11, un draft individuel : **seul un SP qui implémente ces mêmes URIs peut
-vérifier ces signatures.** C'est pourquoi la fonctionnalité reste expérimentale.
+Core patch 0004 adds the ML-DSA and SLH-DSA XML signature methods to Keycloak
+([ADR 0004](../architecture/0004-saml-native-santuario-api.md)). It applies them to responses, assertions, metadata
+and to the validation of requests signed by SPs. The URIs come from draft-eastlake-rfc9231bis-xmlsec-uris-11, an
+individual draft: **only an SP that implements the same URIs can verify these signatures.** That is why the feature
+stays experimental.
 
-| Valeur client (`saml.signature.algorithm`) | URI `SignatureMethod` | Clé de realm |
+| Client value (`saml.signature.algorithm`) | `SignatureMethod` URI | Realm key |
 |---|---|---|
 | `MLDSA_44`, `MLDSA_65`, `MLDSA_87` | `http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44` (`-65`, `-87`) | `ml-dsa-generated` / `ml-dsa-imported` |
 | `SLHDSA_SHA2_128S`, `SLHDSA_SHAKE_128S` | `…#slh-dsa-sha2-128s`, `…#slh-dsa-shake-128s` | `slh-dsa-generated` / `slh-dsa-imported` |
-| `SLHDSA_SHA2_256S`, `SLHDSA_SHAKE_256S`, `SLHDSA_SHAKE_256F` | `…#slh-dsa-sha2-256s`… | idem (niveau 5) |
+| `SLHDSA_SHA2_256S`, `SLHDSA_SHAKE_256S`, `SLHDSA_SHAKE_256F` | `…#slh-dsa-sha2-256s`… | same (level 5) |
 
-Toutes ces méthodes utilisent le digest SHA-512 et la canonicalisation C14N exclusive. ML-DSA et SLH-DSA sont « purs »,
-avec un contexte vide. Les composites ne sont pas proposés en SAML, faute de draft XMLDSig.
+All these methods use the SHA-512 digest and exclusive C14N canonicalization. ML-DSA and SLH-DSA are "pure", with an
+empty context. Composites are not offered for SAML, as there is no XMLDSig draft for them.
 
 ## Configuration
 
-1. Ajouter une clé de realm *ml-dsa-generated* (par exemple `ML-DSA-87`) ou *slh-dsa-generated*. Le provider produit
-   un certificat X.509 auto-signé avec la clé PQ (RFC 9881 / RFC 9909). Ce certificat est publié dans le descripteur
-   `/realms/<realm>/protocol/saml/descriptor`, avec `KeyName` égal au `kid` du JWKS. Les clés RSA restent publiées
-   à côté.
-2. Sur le client SAML (*Clients → client → Keys / Advanced → Signature and Encryption*) :
-   - *Signature algorithm* : `MLDSA_87` ;
-   - *Sign documents* et/ou *Sign assertions* ;
-   - *SAML signature key name* : `KEY_ID`, pour que le SP retrouve la clé par `KeyName`.
+1. Add an *ml-dsa-generated* (for example `ML-DSA-87`) or *slh-dsa-generated* realm key. The provider produces a
+   self-signed X.509 certificate with the PQ key (RFC 9881 / RFC 9909). That certificate is published in the
+   `/realms/<realm>/protocol/saml/descriptor` descriptor, with a `KeyName` equal to the JWKS `kid`. RSA keys stay
+   published alongside.
+2. On the SAML client (*Clients → client → Keys / Advanced → Signature and Encryption*):
+   - *Signature algorithm*: `MLDSA_87`;
+   - *Sign documents* and/or *Sign assertions*;
+   - *SAML signature key name*: `KEY_ID`, so that the SP finds the key by `KeyName`.
 
-   Keycloak choisit la clé de realm active dont l'algorithme correspond.
-3. Pour les requêtes signées par le SP (*Client signature required*), enregistrer le certificat ML-DSA ou SLH-DSA du SP
-   dans *Keys → Signing keys config*. En POST binding, la signature XML de l'`AuthnRequest` est validée par l'API
-   native Santuario, avec `secureValidation` et le refus des ID dupliqués.
+   Keycloak picks the active realm key whose algorithm matches.
+3. For requests signed by the SP (*Client signature required*), register the SP's ML-DSA or SLH-DSA certificate in
+   *Keys → Signing keys config*. With the POST binding, the XML signature of the `AuthnRequest` is validated by the
+   native Santuario API, with `secureValidation` and rejection of duplicate IDs.
 
-Les clients configurés en `RSA_SHA256` ou autre algorithme classique gardent le chemin JSR-105 d'origine.
+Clients configured with `RSA_SHA256` or another classical algorithm keep the original JSR-105 path.
 
-## Tailles
+## Sizes
 
-Mesures (e2e, réponse avec document et assertion signés, `KeyInfo` avec certificat) :
+Measurements (e2e, response with signed document and assertion, `KeyInfo` with certificate):
 
-| Algorithme | Signature (o) | Réponse XML | `SAMLResponse` base64 |
+| Algorithm | Signature (B) | XML response | Base64 `SAMLResponse` |
 |---|---|---|---|
-| RSA_SHA256 (RSA-2048) | 256 | 7,8 Ko | 10,4 Ko |
-| MLDSA_44 | 2 420 | 22,2 Ko | 29,5 Ko |
-| MLDSA_87 | 4 627 | 37,3 Ko | 49,8 Ko |
-| SLHDSA_SHAKE_128S | 7 856 | 47,7 Ko | 63,7 Ko |
+| RSA_SHA256 (RSA-2048) | 256 | 7.8 KB | 10.4 KB |
+| MLDSA_44 | 2,420 | 22.2 KB | 29.5 KB |
+| MLDSA_87 | 4,627 | 37.3 KB | 49.8 KB |
+| SLHDSA_SHAKE_128S | 7,856 | 47.7 KB | 63.7 KB |
 
-Ces réponses passent sans problème en POST binding. En redirect binding (logout), la signature voyage dans l'URL :
-ML-DSA y dépasse les limites usuelles de ligne de requête, il vaut donc mieux configurer le logout en POST.
+These responses go through the POST binding without trouble. With the redirect binding (logout), the signature travels
+in the URL: ML-DSA exceeds the usual request line limits there, so logout is better configured with POST.
 
-## Vérification indépendante
+## Independent verification
 
-`e2e/tests/17-saml.test.js` joue le rôle du SP :
+`e2e/tests/17-saml.test.js` plays the SP:
 
-- Puppeteer mène le login, initié par le SP en redirect binding. La `SAMLResponse` postée sur l'ACS est capturée par
-  interception de requête.
-- Les signatures sont vérifiées avec **xml-crypto** (C14N exclusive, digests SHA-512 des références) et **OpenSSL
-  via Node** (ML-DSA, SLH-DSA). La clé vient des certificats des métadonnées, jamais du `KeyInfo` du message.
-  L'auto-signature des certificats est contrôlée par OpenSSL.
-- Les cas couverts :
-  - réponse et assertion signées en ML-DSA-87 puis en SLH-DSA-SHAKE-128s ;
-  - le vérifieur refuse un `NameID` modifié, une autre clé, une clé d'un autre type et une méthode réécrite ;
-  - une `AuthnRequest` signée ML-DSA-65 par le SP (certificat généré par le CLI OpenSSL) est acceptée ;
-  - elle est refusée si elle est signée par une autre clé, modifiée après signature, ou envoyée sans signature ;
-  - un client `RSA_SHA256` continue de fonctionner (non-régression).
+- Puppeteer drives the SP-initiated login with the redirect binding. The `SAMLResponse` posted to the ACS is captured
+  through request interception.
+- Signatures are verified with **xml-crypto** (exclusive C14N, SHA-512 digests of the references) and **OpenSSL
+  through Node** (ML-DSA, SLH-DSA). The key comes from the metadata certificates, never from the message's `KeyInfo`.
+  The certificates' self-signature is checked by OpenSSL.
+- Cases covered:
+  - response and assertion signed with ML-DSA-87, then with SLH-DSA-SHAKE-128s;
+  - the verifier refuses a modified `NameID`, another key, a key of another type and a rewritten method;
+  - an `AuthnRequest` signed with ML-DSA-65 by the SP (certificate generated with the OpenSSL CLI) is accepted;
+  - it is refused when signed by another key, modified after signing, or sent unsigned;
+  - an `RSA_SHA256` client keeps working (non-regression).
 
-Côté Java, le patch apporte `PostQuantumXMLSignatureTest` (30 cas, dont le rejet des ID dupliqués).
+On the Java side, the patch brings `PostQuantumXMLSignatureTest` (30 cases, including rejection of duplicate IDs).
 
-Le plan initial prévoyait un SP Java (Santuario) dans le compose. Le SP « test » en JavaScript lui a été préféré : il
-vérifie avec une pile XMLDSig **différente** de celle de Keycloak (xml-crypto plutôt que Santuario, OpenSSL plutôt que
-JDK ou BouncyCastle), ce qu'un SP Santuario n'aurait pas apporté.
+The test SP is written in JavaScript rather than as a Java (Santuario) SP: it verifies with an XMLDSig stack
+**different** from Keycloak's (xml-crypto rather than Santuario, OpenSSL rather than the JDK or BouncyCastle), which a
+Santuario SP would not provide.
 
-## Limites
+## Limitations
 
-- Broker SAML (Keycloak en SP d'un IdP externe) : la validation reste celle d'upstream, RSA et EC uniquement.
-- Signature en redirect binding (paramètre `Signature` de la query string) : le chemin upstream accepte les URIs PQ
-  via `SignatureAlgorithm`, mais aucun test e2e ne le couvre.
-- Chiffrement des assertions (XML Encryption) : pas de KEM post-quantique standardisé pour XMLEnc, donc inchangé
+- SAML broker (Keycloak as the SP of an external IdP): validation stays upstream's, RSA and EC only.
+- Signature with the redirect binding (`Signature` query string parameter): the upstream path accepts the PQ URIs
+  through `SignatureAlgorithm`, but no e2e test covers it.
+- Assertion encryption (XML Encryption): there is no standardized post-quantum KEM for XMLEnc, so it is unchanged
   (RSA-OAEP / AES).

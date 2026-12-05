@@ -1,29 +1,29 @@
-# ADR 0005 — JWE HPKE : mode Key Encryption dans Keycloak, mode intégré en bibliothèque
+# ADR 0005 — JWE HPKE: Key Encryption mode in Keycloak, integrated mode as a library
 
-- Statut : accepté ; mise en œuvre précisée par l'[ADR 0011](0011-jwe-hpke-implementation.md)
-- Date : 2026-12-05
+- Status: accepted; implementation detailed by [ADR 0011](0011-jwe-hpke-implementation.md)
+- Date: 2026-12-05
 
-## Contexte
+## Context
 
-draft-ietf-jose-hpke-encrypt-22 définit deux modes :
+draft-ietf-jose-hpke-encrypt-22 defines two modes:
 
-- **intégré** (`alg: HPKE-n`, `enc` absent) : HPKE chiffre directement le contenu ;
-- **Key Encryption** (`alg: HPKE-n-KE`, `enc: A256GCM`…) : HPKE chiffre la CEK, et l'en-tête `ek` porte la clé encapsulée.
+- **integrated** (`alg: HPKE-n`, no `enc`): HPKE encrypts the content directly;
+- **Key Encryption** (`alg: HPKE-n-KE`, `enc: A256GCM`…): HPKE encrypts the CEK, and the `ek` header carries the
+  encapsulated key.
 
-Le modèle JWE de Keycloak (`JWE`, `JWERegistry`) sépare toujours gestion de clé (`alg`) et chiffrement de contenu
-(`enc`). Le mode intégré n'y entre pas sans réécrire `JWE`.
+Keycloak's JWE model (`JWE`, `JWERegistry`) always separates key management (`alg`) from content encryption (`enc`).
+The integrated mode does not fit without rewriting `JWE`.
 
-## Décision
+## Decision
 
-- Keycloak (ID token, userinfo, JARM, request object) n'expose que les variantes `-KE`, via le SPI
-  `JWEAlgorithmProviderLocator` (patch 0003) et l'en-tête générique `ek`.
-- Le mode intégré est implémenté et testé dans `pqc-common`, pour les clients Java, mais n'est pas branché dans Keycloak.
-- La primitive HPKE est celle de BouncyCastle quand elle couvre la suite. Sinon, la colle HPKE (draft-ietf-hpke-hpke-05,
-  KDF SHAKE256 à une étape) est écrite par nous au-dessus des KEM et KDF du JDK et de BC, et validée par des vecteurs
-  de test tiers.
+- Keycloak (ID token, userinfo, JARM, request object) only exposes the `-KE` variants, through the
+  `JWEAlgorithmProviderLocator` SPI (patch 0003) and the generic `ek` header.
+- The integrated mode is implemented and tested in `pqc-common`, for Java clients, but is not wired into Keycloak.
+- The HPKE primitive is BouncyCastle's when it covers the suite. Otherwise, the HPKE glue (draft-ietf-hpke-hpke-05,
+  one-stage SHAKE256 KDF) is written by us on top of the JDK and BC KEMs and KDFs, and validated with third-party test
+  vectors.
 
-## Conséquences
+## Consequences
 
-- Clients compatibles : bibliothèques implémentant `HPKE-n-KE` (vérifié en e2e avec une implémentation Node
-  indépendante).
-- La colle HPKE éventuelle est un point d'audit (key schedule, nonce, `info`).
+- Compatible clients: libraries implementing `HPKE-n-KE` (checked in e2e with an independent Node implementation).
+- Any HPKE glue is an audit point (key schedule, nonce, `info`).

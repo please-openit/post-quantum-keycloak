@@ -1,64 +1,62 @@
-# ADR 0012 — FrodoKEM pour JWE HPKE : identifiants privés et clé dérivée d'une graine
+# ADR 0012 — FrodoKEM for JWE HPKE: private identifiers and a seed-derived key
 
-- Statut : accepté (expérimental)
-- Date : 2026-12-05
-- Complète l'[ADR 0011](0011-jwe-hpke-implementation.md)
+- Status: accepted (experimental)
+- Date: 2026-12-05
+- Complements [ADR 0011](0011-jwe-hpke-implementation.md)
 
-## Contexte
+## Context
 
-Le statement CIRG du 30 novembre 2026 recommande une alternative aux réseaux *structurés*. Pour le chiffrement, la
-candidate mûre est **FrodoKEM**, qui repose sur LWE sans structure d'anneau ni de module. Elle est citée par la BSI
-(TR-02102-1) et l'ANSSI, et sa normalisation ISO/IEC 18033-2 est en cours. BouncyCastle 1.86 l'implémente
-(`FrodoKEMKeyPairGenerator`, `FrodoKEMGenerator`, `FrodoKEMExtractor`) dans sa variante *salée* du projet ISO, sous
-les noms `frodokem976aes/shake` et `frodokem1344aes/shake`. Le JDK ne la propose pas.
+The CIRG statement of 30 November 2026 recommends an alternative to *structured* lattices. For encryption, the mature
+candidate is **FrodoKEM**, which relies on LWE without ring or module structure. It is cited by the BSI (TR-02102-1)
+and ANSSI, and its ISO/IEC 18033-2 standardization is in progress. BouncyCastle 1.86 implements it
+(`FrodoKEMKeyPairGenerator`, `FrodoKEMGenerator`, `FrodoKEMExtractor`) in the *salted* variant of the ISO project,
+under the names `frodokem976aes/shake` and `frodokem1344aes/shake`. The JDK does not offer it.
 
-Trois contraintes s'appliquent :
+Three constraints apply:
 
-1. **Aucun identifiant.** Il n'existe ni kem_id HPKE ni `alg` JOSE pour FrodoKEM.
-2. **Tailles.** La clé publique fait 15 632 octets (976) ou 21 520 octets (1344), le chiffré 15 792 ou 21 696 octets.
-   La clé privée BouncyCastle fait 31 296 ou 43 088 octets.
-3. **Stockage Keycloak.** La configuration d'un composant est stockée dans `COMPONENT_CONFIG.VALUE`, une colonne
-   `NVARCHAR(2000)` (jpa-changelog-2.5.0). La clé privée ne tient pas dans cette colonne.
+1. **No identifier.** There is neither an HPKE kem_id nor a JOSE `alg` for FrodoKEM.
+2. **Sizes.** The public key is 15,632 bytes (976) or 21,520 bytes (1344), the ciphertext 15,792 or 21,696 bytes. The
+   BouncyCastle private key is 31,296 or 43,088 bytes.
+3. **Keycloak storage.** A component's configuration is stored in `COMPONENT_CONFIG.VALUE`, an `NVARCHAR(2000)` column
+   (jpa-changelog-2.5.0). The private key does not fit in that column.
 
-## Décision
+## Decision
 
-- **Algorithmes JOSE privés**, en mode Key Encryption uniquement :
+- **Private JOSE algorithms**, in Key Encryption mode only:
 
-  | `alg` | KEM | kem_id privé | Niveau |
+  | `alg` | KEM | Private kem_id | Level |
   |---|---|---|---|
   | `HPKE-X-FRODO976-AES-KE` | FrodoKEM-976-AES | `0xFF00` | 3 |
   | `HPKE-X-FRODO976-SHAKE-KE` | FrodoKEM-976-SHAKE | `0xFF01` | 3 |
   | `HPKE-X-FRODO1344-AES-KE` | FrodoKEM-1344-AES | `0xFF02` | 5 |
   | `HPKE-X-FRODO1344-SHAKE-KE` | FrodoKEM-1344-SHAKE | `0xFF03` | 5 |
 
-  - Ces algorithmes réutilisent le reste des suites enregistrées : HPKE à une étape avec SHAKE256, AES-256-GCM,
-    `Recipient_structure` et en-tête `ek`.
-  - Le préfixe `HPKE-X-` les marque comme expérimentaux (`HpkeAlgorithm.experimental()`).
-  - Les kem_id sont choisis loin des valeurs attribuées par l'IANA. Ils n'ont aucune valeur d'interopérabilité.
-- **Clé privée = graine de 32 octets.** La paire de clés est régénérée à chaque chargement par
-  `FrodoKEMKeyPairGenerator`. On lui fournit un `SecureRandom` déterministe qui sert le flux
-  `SHAKE256("FrodoKEM-HPKE-KeyGen" ‖ graine)`. La génération FrodoKEM ne fait qu'un seul tirage d'aléa
-  (`s ‖ seedSE ‖ z`, en un unique appel `nextBytes`). Ce mécanisme revient donc à la génération FrodoKEM normale avec un
-  aléa dérivé d'une graine, comme le font les graines ML-KEM (`d ‖ z`) et X-Wing. La JWK privée porte la graine
-  (`priv`), exactement comme les autres clés AKP du projet.
-- **Garde-fou.** Le test `FrodoKemHpkeTest` fige les empreintes SHA-256 des clés publiques issues d'une graine fixe,
-  enregistrées avec BouncyCastle 1.86. Si une montée de version de BouncyCastle modifie la consommation d'aléa,
-  les clés de realm existantes changeraient en silence : ce test échoue alors au build. L'outil e2e
-  `e2e/tools/FrodoKem.java` réécrit la dérivation séparément, et les tests e2e vérifient que Keycloak et cet outil
-  s'accordent.
-- **Pas de mode intégré**, pour la même raison qu'à l'[ADR 0005](0005-jwe-hpke-mode-key-encryption.md).
+  - These algorithms reuse the rest of the registered suites: one-stage HPKE with SHAKE256, AES-256-GCM,
+    `Recipient_structure` and `ek` header.
+  - The `HPKE-X-` prefix marks them as experimental (`HpkeAlgorithm.experimental()`).
+  - The kem_ids are chosen far from the values assigned by IANA. They have no interoperability value.
+- **Private key = 32-byte seed.** The key pair is regenerated on each load by `FrodoKEMKeyPairGenerator`. It is given
+  a deterministic `SecureRandom` that serves the stream `SHAKE256("FrodoKEM-HPKE-KeyGen" ‖ seed)`. FrodoKEM key
+  generation draws randomness only once (`s ‖ seedSE ‖ z`, in a single `nextBytes` call). This mechanism is therefore
+  equivalent to normal FrodoKEM key generation with randomness derived from a seed, as the ML-KEM (`d ‖ z`) and X-Wing
+  seeds do. The private JWK carries the seed (`priv`), exactly like the project's other AKP keys.
+- **Safeguard.** The `FrodoKemHpkeTest` test pins the SHA-256 fingerprints of the public keys derived from a fixed
+  seed, recorded with BouncyCastle 1.86. If a BouncyCastle upgrade changed how randomness is consumed, existing realm
+  keys would change silently: the test then fails the build. The e2e tool `e2e/tools/FrodoKem.java` rewrites the
+  derivation separately, and the e2e tests check that Keycloak and that tool agree.
+- **No integrated mode**, for the same reason as in [ADR 0005](0005-jwe-hpke-mode-key-encryption.md).
 
-## Conséquences
+## Consequences
 
-- **Tailles.**
-  - Une clé de realm FrodoKEM-1344 ajoute environ 29 Ko au JWKS.
-  - Un ID token chiffré dépasse 29 Ko et un request object environ 30 Ko, ce qui impose POST, PAR ou `request_uri`.
-  - Ces tailles restent acceptables pour des échanges backchannel, mais pas en GET ni dans un cookie.
-- **Coût CPU.** La paire de clés est régénérée à chaque déchiffrement. Mesuré
-  ([benchmarks](../benchmarks/README.md)) : décapsulation de 10 ms (976-SHAKE) à 30 ms (1344-AES), contre 0,6 ms pour `HPKE-10-KE`.
-- **Interopérabilité nulle.** Le client doit utiliser `pqc-common`, ou réimplémenter la colle HPKE et la dérivation de
-  graine décrites ici. C'est documenté dans le [guide JWE](../guides/jwe-hpke.md).
-- **Dépendance à un comportement interne de BouncyCastle**, l'appel unique à `nextBytes`. Elle est couverte par le
-  test de réponses connues, et c'est un point à auditer.
-- **Révision.** Si l'IETF enregistre FrodoKEM pour HPKE ou JOSE, les identifiants privés seront remplacés et gardés en
-  lecture le temps d'une rotation de clés.
+- **Sizes.**
+  - A FrodoKEM-1344 realm key adds about 29 KB to the JWKS.
+  - An encrypted ID token exceeds 29 KB and a request object about 30 KB, which requires POST, PAR or `request_uri`.
+  - These sizes are acceptable for back-channel exchanges, but not in GET requests nor in a cookie.
+- **CPU cost.** The key pair is regenerated on every decryption. Measured ([benchmarks](../benchmarks/README.md)):
+  decapsulation takes 10 ms (976-SHAKE) to 30 ms (1344-AES), against 0.6 ms for `HPKE-10-KE`.
+- **No interoperability.** The client must use `pqc-common`, or reimplement the HPKE glue and the seed derivation
+  described here. This is documented in the [JWE guide](../guides/jwe-hpke.md).
+- **Dependency on an internal BouncyCastle behaviour**, the single `nextBytes` call. It is covered by the known-answer
+  test, and it is an audit point.
+- **Revision.** If the IETF registers FrodoKEM for HPKE or JOSE, the private identifiers will be replaced and kept for
+  reading during one key rotation.

@@ -27,7 +27,7 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
       KC_LOG_LEVEL: INFO,it.pleaseopen:DEBUG
       # HTTPS on 8443 with the JDK 25 hybrid key exchange first (JEP 527 backport: X25519MLKEM768 only).
-      # Strict post-quantum mode: -Djdk.tls.namedGroups=X25519MLKEM768 (see docs/guides/tls-hybride.md).
+      # Strict post-quantum mode: -Djdk.tls.namedGroups=X25519MLKEM768 (see docs/guides/hybrid-tls.md).
       KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/conf/tls/server.pem
       KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/conf/tls/server-key.pem
       KC_HTTPS_PROTOCOLS: TLSv1.3

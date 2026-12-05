@@ -1,55 +1,54 @@
-# Guide : signatures SLH-DSA
+# Guide: SLH-DSA signatures
 
-SLH-DSA (FIPS 205) est la signature post-quantique fondée uniquement sur des fonctions de hachage. Elle ne dépend d'aucune
-hypothèse sur les réseaux euclidiens. Les signatures sont grosses et lentes à produire. Voir
-[ADR 0008](../architecture/0008-slh-dsa-jose.md).
+SLH-DSA (FIPS 205) is the post-quantum signature based on hash functions only. It does not depend on any lattice
+assumption. Its signatures are large and slow to produce. See [ADR 0008](../architecture/0008-slh-dsa-jose.md).
 
-## Algorithmes
+## Algorithms
 
-| `alg` | Statut | `pub` / `priv` | Signature |
+| `alg` | Status | `pub` / `priv` | Signature |
 |---|---|---|---|
-| `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s` | draft-ietf-cose-sphincs-plus-11 | 32 / 64 o | 7 856 o |
-| `SLH-DSA-SHA2-256s`, `SLH-DSA-SHAKE-256s` | expérimental (niveau 5) | 64 / 128 o | 29 792 o |
-| `SLH-DSA-SHAKE-256f` | expérimental (niveau 5) | 64 / 128 o | 49 856 o |
+| `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s` | draft-ietf-cose-sphincs-plus-11 | 32 / 64 B | 7,856 B |
+| `SLH-DSA-SHA2-256s`, `SLH-DSA-SHAKE-256s` | experimental (level 5) | 64 / 128 B | 29,792 B |
+| `SLH-DSA-SHAKE-256f` | experimental (level 5) | 64 / 128 B | 49,856 B |
 
-## Mise en œuvre
+## Setup
 
-Les étapes sont les mêmes que pour ML-DSA (voir le [guide ML-DSA](signatures-ml-dsa.md)), avec ces providers :
+The steps are the same as for ML-DSA (see the [ML-DSA guide](signatures-ml-dsa.md)), with these providers:
 
-- `slh-dsa-generated` : paramètre *Algorithm* ; `SLH-DSA-SHAKE-128s` par défaut ;
-- `slh-dsa-imported` : JWK privé AKP. `priv` = SK.seed ‖ SK.prf ‖ PK.seed ‖ PK.root. PK.root est vérifié à l'import.
+- `slh-dsa-generated`: *Algorithm* parameter; `SLH-DSA-SHAKE-128s` by default;
+- `slh-dsa-imported`: private AKP JWK. `priv` = SK.seed ‖ SK.prf ‖ PK.seed ‖ PK.root. PK.root is checked on import.
 
-## Quand l'utiliser
+## When to use it
 
-- **Oui** :
-  - clés de longue durée et faible volume (signature de métadonnées SAML, request objects de clients critiques) ;
-  - seconde signature dans une stratégie double clé, pour diversifier les hypothèses ;
-  - clients `private_key_jwt` dont la clé doit survivre à une rupture des réseaux structurés.
-- **Non** : algorithme par défaut d'un realm à fort trafic. Une connexion coûte ~0,8 s de CPU en variante `128s`.
+- **Yes**:
+  - long-lived, low-volume keys (SAML metadata signing, request objects of critical clients);
+  - second signature in a dual key strategy, to diversify the assumptions;
+  - `private_key_jwt` clients whose key must survive a break of structured lattices.
+- **No**: default algorithm of a high-traffic realm. A sign-in costs ~0.8 s of CPU with the `128s` variant.
 
-## Tailles et limites HTTP
+## Sizes and HTTP limits
 
-| Algorithme | Access token | `Authorization: Bearer` |
+| Algorithm | Access token | `Authorization: Bearer` |
 |---|---|---|
-| 128s | ~11 000 caractères | OK |
-| 256s | ~40 700 caractères | OK avec Keycloak ; à vérifier sur chaque proxy |
-| 256f | ~67 500 caractères | **431** : au-delà de la limite de 64 Kio |
+| 128s | ~11,000 characters | OK |
+| 256s | ~40,700 characters | OK with Keycloak; check every proxy |
+| 256f | ~67,500 characters | **431**: beyond the 64 KiB limit |
 
-Pour les variantes de niveau 5, il y a deux options :
-- passer le token dans le corps de la requête (`access_token`, RFC 6750 §2.2) ;
-- relever `quarkus.http.limits.max-header-size` ainsi que les limites d'Envoy (`max_request_headers_kb`) et des autres
-  proxys.
+For the level 5 variants, there are two options:
+- send the token in the request body (`access_token`, RFC 6750 §2.2);
+- raise `quarkus.http.limits.max-header-size` as well as the limits of Envoy (`max_request_headers_kb`) and of the
+  other proxies.
 
 ## Tests
 
-- Unitaires (`SlhDsaTest`, `PqKeyProviderTest`) :
-  - exemples JOSE du draft ;
-  - PK.root falsifié refusé ;
-  - génération, signature et vérification pour les 5 jeux ;
-  - codec AKP ;
-  - confusion de jeu de paramètres.
-- e2e (`e2e/tests/11-slh-dsa.test.js`) :
-  - login navigateur en 128s, vérification par `@noble/post-quantum`, userinfo, refresh ;
-  - niveau 5 en `client_credentials`, token passé dans le corps, limite 431 ;
-  - import de l'exemple du draft ;
-  - `private_key_jwt` SLH-DSA-SHAKE-128s, avec la clé client analysée par le codec AKP.
+- Unit (`SlhDsaTest`, `PqKeyProviderTest`):
+  - the draft's JOSE examples;
+  - forged PK.root refused;
+  - key generation, signing and verification for the 5 sets;
+  - AKP codec;
+  - parameter set confusion.
+- e2e (`e2e/tests/11-slh-dsa.test.js`):
+  - browser login with 128s, verification with `@noble/post-quantum`, userinfo, refresh;
+  - level 5 with `client_credentials`, token sent in the body, 431 limit;
+  - import of the draft's example;
+  - SLH-DSA-SHAKE-128s `private_key_jwt`, with the client key parsed by the AKP codec.

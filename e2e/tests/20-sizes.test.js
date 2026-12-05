@@ -73,7 +73,7 @@ describe('artefact sizes and HTTP limits per signature algorithm', () => {
     fs.mkdirSync(REPORTS, { recursive: true });
     const rows = [...results.values()];
     fs.writeFileSync(path.join(REPORTS, 'sizes.json'), JSON.stringify(rows, null, 2));
-    const md = ['| Algorithme | Access token | ID token | Refresh token | Entrée JWKS | URL de logout GET | userinfo | logout GET | logout POST |',
+    const md = ['| Algorithm | Access token | ID token | Refresh token | JWKS entry | GET logout URL | userinfo | GET logout | POST logout |',
       '|---|--:|--:|--:|--:|--:|:-:|:-:|:-:|',
       ...rows.map((r) => `| \`${r.alg}\` | ${r.accessToken} | ${r.idToken} | ${r.refreshToken} | ${r.jwk} | ${r.logoutUrl} | ${r.userinfo} | ${r.getLogout} | ${r.postLogout} |`)];
     fs.writeFileSync(path.join(REPORTS, 'sizes.md'), `${md.join('\n')}\n`);

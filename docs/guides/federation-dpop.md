@@ -1,80 +1,78 @@
-# Fédération OIDC et DPoP post-quantiques
+# Post-quantum OIDC federation and DPoP
 
-Ni le brokering OIDC ni DPoP n'ont demandé de code spécifique : les deux chemins de Keycloak sont génériques dès lors
-que l'en-tête `alg` n'est plus une enum (patch 0001), que les clés AKP sont lues depuis un JWKS et ont une empreinte
-(patch 0002), et que les providers `pqc-jws` sont présents. Ce guide décrit la configuration et ce que vérifie le test
-e2e `14-brokering-dpop`.
+Neither OIDC brokering nor DPoP needed specific code: both Keycloak code paths are generic once the `alg` header is no
+longer an enum (patch 0001), AKP keys are read from a JWKS and have a thumbprint (patch 0002), and the `pqc-jws`
+providers are installed. This guide describes the configuration and what the `14-brokering-dpop` e2e test checks.
 
-## Brokering Keycloak → Keycloak (ou tout IdP OIDC post-quantique)
+## Keycloak → Keycloak brokering (or any post-quantum OIDC IdP)
 
-### Côté IdP amont
+### On the upstream IdP
 
-- Clé de realm PQ (par exemple `composite-generated`, `ML-DSA-87-ES384`) et algorithme de signature par défaut, ou
-  algorithme fixé sur le client du broker.
-- Client du broker en `private_key_jwt` (*Client authenticator : Signed JWT*) :
-  - `use.jwks.url = true` et `jwks.url` = JWKS du realm broker ;
-  - `token.endpoint.auth.signing.alg` = algorithme de l'assertion (par exemple `ML-DSA-87`). Fixer cet attribut évite
-    qu'un attaquant ayant obtenu une clé classique du broker puisse s'authentifier avec un autre algorithme ;
-    l'executor `pqc-signature-algorithm` l'impose (voir le [guide de migration](migration-post-quantique.md)).
+- A PQ realm key (for example `composite-generated`, `ML-DSA-87-ES384`) and a default signature algorithm, or an
+  algorithm set on the broker's client.
+- The broker's client uses `private_key_jwt` (*Client authenticator: Signed JWT*):
+  - `use.jwks.url = true` and `jwks.url` = the broker realm's JWKS;
+  - `token.endpoint.auth.signing.alg` = the assertion algorithm (for example `ML-DSA-87`). Setting this attribute
+    prevents an attacker who obtained a classical key of the broker from authenticating with another algorithm; the
+    `pqc-signature-algorithm` executor requires it (see the [migration guide](post-quantum-migration.md)).
 
-Attention : chaque realm contient déjà un client intégré nommé `broker`. Le client OIDC du broker doit porter un autre
-identifiant.
+Note: every realm already contains a built-in client named `broker`. The broker's OIDC client must use another
+client ID.
 
-### Côté broker
+### On the broker
 
-Fournisseur d'identité *OpenID Connect v1.0* :
+*OpenID Connect v1.0* identity provider:
 
-| Champ | Valeur |
+| Field | Value |
 |---|---|
-| *Validate signatures* | activé |
-| *Use JWKS URL* | activé, URL du JWKS de l'IdP amont |
+| *Validate signatures* | on |
+| *Use JWKS URL* | on, URL of the upstream IdP's JWKS |
 | *Client authentication* | *JWT signed with private key* |
-| *Client assertion signature algorithm* | `ML-DSA-87` (une clé de realm active de cet algorithme est nécessaire) |
+| *Client assertion signature algorithm* | `ML-DSA-87` (an active realm key of that algorithm is required) |
 
-Les ID tokens de l'IdP amont sont vérifiés par `OIDCIdentityProvider.verifySignature` avec le provider de signature
-correspondant à `alg` et la clé AKP du JWKS amont (cache `PublicKeyStorage`, rechargé sur `kid` inconnu).
+The upstream IdP's ID tokens are verified by `OIDCIdentityProvider.verifySignature` with the signature provider that
+matches `alg` and the AKP key of the upstream JWKS (`PublicKeyStorage` cache, reloaded on an unknown `kid`).
 
-### Ce que teste l'e2e
+### What the e2e test checks
 
-- Login Puppeteer via `kc_idp_hint` : ID token amont `ML-DSA-87-ES384` vérifié par le broker, assertion client
-  `ML-DSA-87` acceptée par l'amont, utilisateur créé et lié (`federated-identity`), ID token du broker composite vérifié
-  par l'implémentation Node indépendante.
-- JWKS de validation incorrect : le broker refuse (`token signature validation failed`), aucun utilisateur créé.
-- Assertion signée avec un autre algorithme que celui fixé côté amont (`ML-DSA-87-ES384` au lieu de `ML-DSA-87`) :
-  `invalid_client_credentials` à l'amont, le login échoue.
+- Puppeteer login through `kc_idp_hint`: the upstream `ML-DSA-87-ES384` ID token is verified by the broker, the
+  `ML-DSA-87` client assertion is accepted upstream, the user is created and linked (`federated-identity`), and the
+  broker's composite ID token is verified by the independent Node implementation.
+- Wrong validation JWKS: the broker refuses (`token signature validation failed`), no user is created.
+- Assertion signed with another algorithm than the one set upstream (`ML-DSA-87-ES384` instead of `ML-DSA-87`):
+  `invalid_client_credentials` upstream, the login fails.
 
-### Taille de `client_assertion`
+### Size of `client_assertion`
 
-Keycloak limite la taille des paramètres « non-token » du token endpoint à 4000 caractères
-(`req-params-default-max-size`). Une assertion `ML-DSA-87` fait environ 6,5 Ko, une assertion composite niveau 5
-environ 7 Ko. Dans la configuration par défaut, ce n'est qu'un avertissement :
+Keycloak limits the size of the "non-token" parameters of the token endpoint to 4000 characters
+(`req-params-default-max-size`). An `ML-DSA-87` assertion is about 6.5 KB, a level 5 composite assertion about 7 KB.
+With the default configuration, this is only a warning:
 
 ```
 The size of OIDC parameter 'client_assertion' is longer (6566) than allowed (4000). Ignoring the parameter.
 ```
 
-Le client est déjà authentifié quand ce contrôle a lieu : le paramètre est seulement retiré ensuite. Mais si
-`add-req-params-fail-fast` est activé sur le provider `openid-connect` du SPI `login-protocol`, la requête est
-**refusée**. Il faut alors relever `req-params-default-max-size`, par exemple à 65536. Les request objects (`request=`)
-ne sont pas soumis à cette limite, mais l'URL d'autorisation reste bornée par les proxys : préférer PAR
-(`/protocol/openid-connect/ext/par/request`) ou `request_uri`.
+The client is already authenticated when this check runs: the parameter is only dropped afterwards. But if
+`add-req-params-fail-fast` is enabled on the `openid-connect` provider of the `login-protocol` SPI, the request is
+**refused**. In that case, raise `req-params-default-max-size`, for example to 65536. Request objects (`request=`) are
+not subject to this limit, but the authorization URL is still bounded by proxies: prefer PAR
+(`/protocol/openid-connect/ext/par/request`) or `request_uri`.
 
-## DPoP (RFC 9449) avec des preuves post-quantiques
+## DPoP (RFC 9449) with post-quantum proofs
 
-- Les algorithmes PQ apparaissent automatiquement dans `dpop_signing_alg_values_supported` : ML-DSA, SLH-DSA et
-  composites, c'est-à-dire tous les providers de signature asymétriques.
-- La preuve porte la clé publique AKP dans l'en-tête `jwk` (`kty`, `alg`, `pub`). Le token lié contient
-  `cnf.jkt` = empreinte RFC 9964 (membres `alg`, `kty`, `pub`).
-- Contrôles vérifiés en e2e :
-  - preuves `ML-DSA-65`, `ML-DSA-87-ES384` et `ML-DSA-44-Ed25519` : token `DPoP`, `cnf.jkt` correct, userinfo accepté
-    avec `ath` ;
-  - preuve d'une autre clé sur un token lié : 401 ;
-  - JWK de preuve contenant `priv` : refusée (`Private key material must not be present`) ;
-  - confusion d'algorithme (en-tête `ML-DSA-65`, JWK `ML-DSA-44`, signature ML-DSA-44 valide) : refusée, car le
-    vérifieur exige que l'algorithme de la clé corresponde à celui de l'en-tête ;
-  - signature de preuve altérée : refusée.
+- The PQ algorithms show up automatically in `dpop_signing_alg_values_supported`: ML-DSA, SLH-DSA and composites, i.e.
+  every asymmetric signature provider.
+- The proof carries the AKP public key in the `jwk` header (`kty`, `alg`, `pub`). The bound token contains
+  `cnf.jkt` = RFC 9964 thumbprint (members `alg`, `kty`, `pub`).
+- Checks covered in e2e:
+  - `ML-DSA-65`, `ML-DSA-87-ES384` and `ML-DSA-44-Ed25519` proofs: `DPoP` token, correct `cnf.jkt`, userinfo accepted
+    with `ath`;
+  - proof from another key on a bound token: 401;
+  - proof JWK containing `priv`: refused (`Private key material must not be present`);
+  - algorithm confusion (`ML-DSA-65` header, `ML-DSA-44` JWK, valid ML-DSA-44 signature): refused, because the
+    verifier requires the key's algorithm to match the header's;
+  - altered proof signature: refused.
 
-Taille : une preuve `ML-DSA-44` fait environ 5 Ko (clé de 1312 o et signature de 2420 o, en base64url) ; une preuve
-composite niveau 5 environ 10 Ko. Elle voyage dans un en-tête HTTP à chaque requête : vérifier les limites d'en-têtes
-des passerelles. `ML-DSA-44` ou `ML-DSA-44-Ed25519` sont des choix raisonnables pour DPoP, car la preuve a une durée de
-vie de quelques secondes.
+Size: an `ML-DSA-44` proof is about 5 KB (1312-byte key and 2420-byte signature, in base64url); a level 5 composite
+proof about 10 KB. It travels in an HTTP header on every request: check the header limits of gateways. `ML-DSA-44` or
+`ML-DSA-44-Ed25519` are reasonable choices for DPoP, since a proof lives for a few seconds.

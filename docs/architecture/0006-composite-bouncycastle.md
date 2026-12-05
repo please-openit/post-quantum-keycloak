@@ -1,25 +1,25 @@
-# ADR 0006 — Signatures composites : primitive BouncyCastle 1.86, validée par les vecteurs du draft
+# ADR 0006 — Composite signatures: BouncyCastle 1.86 primitive, validated with the draft's vectors
 
-- Statut : accepté
-- Date : 2026-12-05
+- Status: accepted
+- Date: 2026-12-05
 
-## Contexte
+## Context
 
-draft-ietf-jose-pq-composite-sigs-07 reprend la construction de RFC 10073 :
+draft-ietf-jose-pq-composite-sigs-07 reuses the construction of RFC 10073:
 
-- représentant de message `M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ PH(M)` ;
-- ML-DSA avec `ctx = Label` ;
-- signature classique sur `M'` ;
-- concaténation des deux signatures.
+- message representative `M' = Prefix ‖ Label ‖ len(ctx) ‖ ctx ‖ PH(M)`;
+- ML-DSA with `ctx = Label`;
+- classical signature over `M'`;
+- concatenation of both signatures.
 
-BouncyCastle 1.86 expose ces composites comme algorithmes JCA (`MLDSA87-ECDSA-P384-SHA512`, etc.).
+BouncyCastle 1.86 exposes these composites as JCA algorithms (`MLDSA87-ECDSA-P384-SHA512`, etc.).
 
-## Vérification
+## Verification
 
-Les cinq vecteurs JOSE de l'annexe A.1 du draft-07 ont été vérifiés avec `Signature.getInstance(<nom BC>, "BC")`,
-clé publique `raw_composite_public_key` encapsulée dans un SPKI à l'OID RFC 10073 :
+The five JOSE vectors of appendix A.1 of draft-07 were verified with `Signature.getInstance(<BC name>, "BC")`, with
+the `raw_composite_public_key` wrapped in an SPKI under the RFC 10073 OID:
 
-| JOSE `alg` | Algorithme BC | OID | Vérification |
+| JOSE `alg` | BC algorithm | OID | Verification |
 |---|---|---|---|
 | ML-DSA-44-ES256 | MLDSA44-ECDSA-P256-SHA256 | 1.3.6.1.5.5.7.6.40 | OK |
 | ML-DSA-44-Ed25519 | MLDSA44-Ed25519-SHA512 | 1.3.6.1.5.5.7.6.39 | OK |
@@ -27,18 +27,18 @@ clé publique `raw_composite_public_key` encapsulée dans un SPKI à l'OID RFC 1
 | ML-DSA-65-ES384 | MLDSA65-ECDSA-P384-SHA512 | 1.3.6.1.5.5.7.6.46 | OK |
 | ML-DSA-87-ES384 | MLDSA87-ECDSA-P384-SHA512 | 1.3.6.1.5.5.7.6.49 | OK |
 
-## Décision
+## Decision
 
-Les composites relèvent du **niveau 2** (bibliothèque) : aucune colle cryptographique de notre part. Notre code se
-limite à l'encodage JOSE :
+Composites belong to **level 2** (library): no cryptographic glue of our own. Our code is limited to the JOSE
+encoding:
 
-- `pub` = clé composite brute ;
-- `priv` = graine ML-DSA ‖ clé privée classique, au format RFC 10073 ;
-- correspondance entre `alg` JOSE et nom BC.
+- `pub` = raw composite key;
+- `priv` = ML-DSA seed ‖ classical private key, in the RFC 10073 format;
+- mapping between the JOSE `alg` and the BC name.
 
-Les vecteurs du draft restent des tests de non-régression du module.
+The draft's vectors remain regression tests of the module.
 
-## Conséquences
+## Consequences
 
-- Dépendance au suivi du draft par BouncyCastle : une évolution de préfixe ou de label serait détectée par les vecteurs.
-- Le JDK ne fournit pas de composite. Il n'y a pas de chemin natif.
+- Dependency on BouncyCastle tracking the draft: a change of prefix or label would be caught by the vectors.
+- The JDK provides no composite. There is no native path.
